@@ -1,0 +1,91 @@
+"""نقطه ورود ربات؛ حالت اجرا از RUN_MODE در فایل .env خوانده می‌شود."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+
+from config import Config, ConfigError, load_config
+from handlers import setup_routers
+
+logger = logging.getLogger(__name__)
+
+
+def create_dispatcher(config: Config) -> Dispatcher:
+    dp = Dispatcher()
+    dp.include_router(setup_routers())
+
+    if config.run_mode == "webhook":
+
+        async def on_startup(bot: Bot) -> None:
+            await bot.set_webhook(
+                url=config.webhook_url,
+                secret_token=config.webhook_secret or None,
+                drop_pending_updates=config.drop_pending_updates,
+                allowed_updates=dp.resolve_used_update_types(),
+            )
+            logger.info("Webhook set: %s", config.webhook_url)
+
+        async def on_shutdown(bot: Bot) -> None:
+            await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
+            logger.info("Webhook removed")
+
+        dp.startup.register(on_startup)
+        dp.shutdown.register(on_shutdown)
+
+    return dp
+
+
+async def run_polling(bot: Bot, dp: Dispatcher, config: Config) -> None:
+    await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
+    logger.info("Starting bot in polling mode")
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+
+
+def run_webhook(bot: Bot, dp: Dispatcher, config: Config) -> None:
+    app = web.Application()
+    SimpleRequestHandler(
+        dispatcher=dp,
+        bot=bot,
+        secret_token=config.webhook_secret or None,
+    ).register(app, path=config.webhook_path)
+    setup_application(app, dp, bot=bot)
+
+    logger.info(
+        "Starting webhook server on %s:%s (path: %s)", config.host, config.port, config.webhook_path
+    )
+    web.run_app(app, host=config.host, port=config.port, print=None)
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
+
+    try:
+        config = load_config()
+    except ConfigError as exc:
+        raise SystemExit(f"خطا در تنظیمات: {exc}") from exc
+
+    bot = Bot(token=config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = create_dispatcher(config)
+
+    if config.run_mode == "webhook":
+        run_webhook(bot, dp, config)
+        return
+
+    try:
+        asyncio.run(run_polling(bot, dp, config))
+    except (KeyboardInterrupt, SystemExit):
+        logger.info("Bot stopped")
+
+
+if __name__ == "__main__":
+    main()
