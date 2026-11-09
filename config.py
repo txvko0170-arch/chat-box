@@ -22,6 +22,7 @@ class Config:
     host: str
     port: int
     drop_pending_updates: bool
+    proxy_url: str
 
     @property
     def webhook_url(self) -> str:
@@ -59,6 +60,14 @@ def load_config() -> Config:
     except ValueError as exc:
         raise ConfigError("PORT باید یک عدد باشد.") from exc
 
+    proxy_url = os.getenv("PROXY_URL", "").strip()
+    if proxy_url and not proxy_url.startswith(
+        ("socks5://", "socks5h://", "socks4://", "http://", "https://")
+    ):
+        raise ConfigError(
+            "PROXY_URL باید با socks5:// یا http:// شروع شود، مثلاً socks5://127.0.0.1:10808"
+        )
+
     return Config(
         bot_token=token,
         run_mode=run_mode,
@@ -68,4 +77,5 @@ def load_config() -> Config:
         host=os.getenv("HOST", "0.0.0.0").strip() or "0.0.0.0",
         port=port,
         drop_pending_updates=_as_bool(os.getenv("DROP_PENDING_UPDATES")),
+        proxy_url=proxy_url,
     )

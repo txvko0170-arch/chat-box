@@ -7,7 +7,9 @@ import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
@@ -43,9 +45,12 @@ def create_dispatcher(config: Config) -> Dispatcher:
 
 
 async def run_polling(bot: Bot, dp: Dispatcher, config: Config) -> None:
-    await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
-    logger.info("Starting bot in polling mode")
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    try:
+        await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
+        logger.info("Starting bot in polling mode")
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        await bot.session.close()
 
 
 def run_webhook(bot: Bot, dp: Dispatcher, config: Config) -> None:
@@ -63,6 +68,17 @@ def run_webhook(bot: Bot, dp: Dispatcher, config: Config) -> None:
     web.run_app(app, host=config.host, port=config.port, print=None)
 
 
+def create_bot(config: Config) -> Bot:
+    session = AiohttpSession(proxy=config.proxy_url) if config.proxy_url else None
+    if config.proxy_url:
+        logger.info("Using proxy: %s", config.proxy_url)
+    return Bot(
+        token=config.bot_token,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        session=session,
+    )
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -74,7 +90,7 @@ def main() -> None:
     except ConfigError as exc:
         raise SystemExit(f"خطا در تنظیمات: {exc}") from exc
 
-    bot = Bot(token=config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot = create_bot(config)
     dp = create_dispatcher(config)
 
     if config.run_mode == "webhook":
@@ -85,6 +101,15 @@ def main() -> None:
         asyncio.run(run_polling(bot, dp, config))
     except (KeyboardInterrupt, SystemExit):
         logger.info("Bot stopped")
+    except TelegramNetworkError as exc:
+        raise SystemExit(
+            "خطای شبکه: به api.telegram.org دسترسی نداریم.\n"
+            "اگر در ایران هستید، Telegram API فیلتر است. یکی از این دو کار را بکنید:\n"
+            "  ۱) VPN سیستمی را روشن کنید.\n"
+            "  ۲) در .env مقدار PROXY_URL را روی پروکسی محلی خود بگذارید، "
+            "مثلاً PROXY_URL=socks5://127.0.0.1:10808\n"
+            f"جزئیات: {exc}"
+        ) from exc
 
 
 if __name__ == "__main__":
