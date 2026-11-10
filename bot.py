@@ -16,14 +16,14 @@ from aiohttp import web
 import db
 from config import Config, ConfigError, load_config
 from handlers import setup_routers
-from handlers.gender import RequireGenderMiddleware
+from handlers.onboarding import OnboardingMiddleware
 
 logger = logging.getLogger(__name__)
 
 
 def create_dispatcher(config: Config) -> Dispatcher:
     dp = Dispatcher()
-    dp.message.outer_middleware(RequireGenderMiddleware())
+    dp.message.outer_middleware(OnboardingMiddleware())
     dp.include_router(setup_routers())
 
     if config.run_mode == "webhook":

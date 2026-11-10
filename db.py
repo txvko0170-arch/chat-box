@@ -20,6 +20,7 @@ DB_PATH = Path(os.getenv("DB_PATH", "").strip() or BASE_DIR / "data" / "bot.db")
 # ستون‌هایی که update_user اجازهٔ تغییرشان را دارد.
 USER_FIELDS = {
     "name",
+    "name_confirmed",
     "gender",
     "age",
     "country",
@@ -34,6 +35,7 @@ USER_FIELDS = {
 STATE_IDLE = "idle"
 STATE_SEARCHING = "searching"
 STATE_CHATTING = "chatting"
+STATE_ASK_NAME = "ask-name"
 
 SUBSCRIPTION_FREE = "free"
 SUBSCRIPTION_PREMIUM = "premium"
@@ -47,6 +49,7 @@ PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS users (
     user_id             INTEGER PRIMARY KEY,
     name                TEXT,
+    name_confirmed      INTEGER NOT NULL DEFAULT 0,
     gender              TEXT CHECK (gender IS NULL OR gender IN ('male', 'female', 'other')),
     age                 INTEGER CHECK (age IS NULL OR age BETWEEN 1 AND 120),
     country             TEXT,
@@ -92,9 +95,16 @@ async def _connect() -> AsyncIterator[aiosqlite.Connection]:
 
 
 async def init_db() -> None:
-    """ساخت جدول‌ها در صورت نبود."""
+    """ساخت جدول‌ها در صورت نبود و اضافه‌کردن ستون‌های جدید به دیتابیس‌های قدیمی."""
     async with _connect() as conn:
         await conn.executescript(SCHEMA)
+        # دیتابیس‌هایی که قبل از افزودن این ستون ساخته شده‌اند.
+        cursor = await conn.execute("PRAGMA table_info(users)")
+        columns = {row["name"] for row in await cursor.fetchall()}
+        if "name_confirmed" not in columns:
+            await conn.execute(
+                "ALTER TABLE users ADD COLUMN name_confirmed INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 async def _fetch_user(conn: aiosqlite.Connection, user_id: int) -> dict[str, Any] | None:
@@ -144,6 +154,19 @@ async def update_user(user_id: int, **fields: Any) -> dict[str, Any] | None:
 
 async def set_state(user_id: int, state: str) -> None:
     await update_user(user_id, state=state)
+
+
+async def set_name(user_id: int, name: str) -> dict[str, Any] | None:
+    """ثبت نامی که خود کاربر وارد کرده است."""
+    async with _connect() as conn:
+        await _ensure_user(conn, user_id)
+        await conn.execute(
+            "UPDATE users SET name = ?, name_confirmed = 1, "
+            "state = CASE WHEN state = ? THEN ? ELSE state END, "
+            "updated_at = datetime('now') WHERE user_id = ?",
+            (name, STATE_ASK_NAME, STATE_IDLE, user_id),
+        )
+        return await _fetch_user(conn, user_id)
 
 
 async def add_coins(user_id: int, amount: int) -> dict[str, Any] | None:
