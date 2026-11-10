@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import logging
+
 from aiogram import Router
 from aiogram.filters import CommandStart
 from aiogram.types import Message
 
+import db
 from keyboards import main_menu_keyboard
+
+logger = logging.getLogger(__name__)
 
 router = Router(name="start")
 
@@ -16,7 +21,24 @@ WELCOME_TEXT = (
 )
 
 
+async def save_profile_photo(message: Message, user_id: int) -> None:
+    """شناسهٔ بزرگ‌ترین عکس پروفایل کاربر را ذخیره می‌کند (اگر وجود داشته باشد)."""
+    photos = await message.bot.get_user_profile_photos(user_id, limit=1)
+    if not photos.photos:
+        return
+    await db.set_profile_photo(user_id, photos.photos[0][-1].file_id)
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message) -> None:
-    name = message.from_user.first_name if message.from_user else "دوست"
+    user = message.from_user
+    name = user.first_name if user else "دوست"
+
+    if user:
+        try:
+            await db.get_or_create_user(user.id, name=user.first_name)
+            await save_profile_photo(message, user.id)
+        except Exception:  # ذخیره‌سازی نباید مانع پاسخ به کاربر شود
+            logger.exception("ذخیرهٔ اطلاعات کاربر %s در دیتابیس ناموفق بود", user.id)
+
     await message.answer(WELCOME_TEXT.format(name=name), reply_markup=main_menu_keyboard())

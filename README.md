@@ -19,12 +19,59 @@
 ```
 bot.py          نقطه ورود؛ انتخاب polling یا webhook
 config.py       خواندن و اعتبارسنجی .env
+db.py           دیتابیس SQLite کاربران و رابطه‌ها
 keyboards.py    کیبورد اصلی
 handlers/
   start.py      دستور /start
   menu.py       هندلر دکمه‌های منو
   connect.py    انتخاب نوع اتصال با دکمه‌های شیشه‌ای
 ```
+
+## دیتابیس
+
+اطلاعات در یک فایل SQLite ذخیره می‌شود: `data/bot.db` (قابل تغییر با `DB_PATH` در `.env`). این فایل در `.gitignore` است. جدول‌ها هنگام اجرا خودکار ساخته می‌شوند.
+
+**`users`** — هر ردیف یک کاربر، با شناسهٔ عددی تلگرام به‌عنوان کلید اصلی:
+
+| ستون | توضیح |
+| --- | --- |
+| `user_id` | شناسهٔ عددی تلگرام (کلید اصلی) |
+| `name` | نام |
+| `gender` | جنسیت: `male` / `female` / `other` |
+| `age` | سن |
+| `country`, `province`, `city` | کشور، استان، شهر |
+| `state` | وضعیت: `idle` / `searching` / `chatting` |
+| `coins` | تعداد سکه |
+| `subscription_status` | وضعیت اشتراک: `free` / `premium` |
+| `profile_photo_id` | `file_id` عکس پروفایل |
+| `created_at`, `updated_at` | زمان ساخت و آخرین تغییر |
+
+**`user_links`** — جدول رابطه، با ستون `kind` برابر `follow` یا `like`:
+
+- کسانی که دنبالش می‌کنند: `kind='follow'` و `target_id` = کاربر
+- کسانی که دنبال می‌کند: `kind='follow'` و `source_id` = کاربر
+- کسانی که لایکش کرده‌اند: `kind='like'` و `target_id` = کاربر
+- کسانی که لایک کرده: `kind='like'` و `source_id` = کاربر
+
+نمونهٔ استفاده:
+
+```python
+import db
+
+await db.init_db()                                   # ساخت جدول‌ها
+await db.get_or_create_user(123456789, name="سارا")  # ساخت یا خواندن کاربر
+await db.update_user(123456789, age=22, city="شیراز")
+await db.follow(123456789, 987654321)                # دنبال کردن
+await db.like(123456789, 987654321)                  # لایک کردن
+await db.add_coins(123456789, 5)                     # سکه
+await db.set_state(123456789, db.STATE_SEARCHING)    # وضعیت
+
+profile = await db.get_profile(123456789)  # پروفایل + شمارش‌ها + فهرست شناسه‌ها
+```
+
+`get_profile` علاوه بر فیلدهای `users`، این کلیدها را هم برمی‌گرداند: `followers`، `following`، `likes_received`، `likes_given` (شمارش) و `follower_ids`، `following_ids`، `liker_ids`، `liked_ids` (فهرست شناسه‌های عددی).
+
+هندلر `/start` هر کاربر را به‌صورت خودکار در دیتابیس می‌سازد، نامش را از تلگرام می‌گیرد و `file_id` عکس پروفایلش را ذخیره می‌کند.
 
 ## راه‌اندازی
 

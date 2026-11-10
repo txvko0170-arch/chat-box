@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramNetworkError
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
+import db
 from config import Config, ConfigError, load_config
 from handlers import setup_routers
 
@@ -89,6 +90,13 @@ def main() -> None:
         config = load_config()
     except ConfigError as exc:
         raise SystemExit(f"خطا در تنظیمات: {exc}") from exc
+
+    try:
+        asyncio.run(db.init_db())
+    except Exception as exc:
+        raise SystemExit(f"خطا در آماده‌سازی دیتابیس ({db.DB_PATH}): {exc}") from exc
+
+    logger.info("Database ready: %s", db.DB_PATH)
 
     bot = create_bot(config)
     dp = create_dispatcher(config)
