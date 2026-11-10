@@ -5,14 +5,9 @@ from urllib.parse import quote
 from aiogram import F, Router
 from aiogram.types import Message
 
-from keyboards import BTN_CONNECT, BTN_HELP, BTN_SETTINGS, BTN_SHARE
+from keyboards import BTN_HELP, BTN_SETTINGS, BTN_SHARE
 
 router = Router(name="menu")
-
-CONNECT_TEXT = (
-    "🔗 اتصال به یک فرد ناشناس\n\n"
-    "این بخش به‌زودی فعال می‌شود؛ آن‌وقت با یک کلیک به یک کاربر ناشناس وصل می‌شوی."
-)
 
 SETTINGS_TEXT = (
     "⚙️ تنظیمات\n\n"
@@ -28,11 +23,6 @@ HELP_TEXT = (
     "• «تنظیمات»: تغییر تنظیمات حساب و اعلان‌ها\n\n"
     "برای برگشتن به این منو هر وقت خواستی دستور /start را بفرست."
 )
-
-
-@router.message(F.text == BTN_CONNECT)
-async def handle_connect(message: Message) -> None:
-    await message.answer(CONNECT_TEXT)
 
 
 @router.message(F.text == BTN_SHARE)
