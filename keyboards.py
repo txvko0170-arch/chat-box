@@ -19,6 +19,9 @@ CB_TARGET_GIRL = "connect:girl"
 CB_TARGET_BOY = "connect:boy"
 CB_TARGET_FILTERED = "connect:filtered"
 
+CB_GENDER_MALE = "gender:male"
+CB_GENDER_FEMALE = "gender:female"
+
 
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد اصلی که همیشه پایین صفحه نمایش داده می‌شود."""
@@ -30,6 +33,18 @@ def main_menu_keyboard() -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder="یک گزینه را انتخاب کنید…",
+    )
+
+
+def gender_keyboard() -> InlineKeyboardMarkup:
+    """دو دکمهٔ شیشه‌ای برای تعیین جنسیت."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="👦 پسر", callback_data=CB_GENDER_MALE),
+                InlineKeyboardButton(text="👧 دختر", callback_data=CB_GENDER_FEMALE),
+            ]
+        ]
     )
 
 

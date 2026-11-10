@@ -7,7 +7,8 @@ from aiogram.filters import CommandStart
 from aiogram.types import Message
 
 import db
-from keyboards import main_menu_keyboard
+from handlers.gender import GENDER_PROMPT
+from keyboards import gender_keyboard, main_menu_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +35,16 @@ async def cmd_start(message: Message) -> None:
     user = message.from_user
     name = user.first_name if user else "دوست"
 
+    needs_gender = False
     if user:
         try:
-            await db.get_or_create_user(user.id, name=user.first_name)
+            profile = await db.get_or_create_user(user.id, name=user.first_name)
+            needs_gender = not profile["gender"]
             await save_profile_photo(message, user.id)
         except Exception:  # ذخیره‌سازی نباید مانع پاسخ به کاربر شود
             logger.exception("ذخیرهٔ اطلاعات کاربر %s در دیتابیس ناموفق بود", user.id)
 
     await message.answer(WELCOME_TEXT.format(name=name), reply_markup=main_menu_keyboard())
+
+    if needs_gender:
+        await message.answer(GENDER_PROMPT, reply_markup=gender_keyboard())
