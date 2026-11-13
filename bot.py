@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 def create_dispatcher(config: Config) -> Dispatcher:
     dp = Dispatcher()
+    dp["config"] = config  # در دسترس هندلرها به‌عنوان آرگومان config
     dp.message.outer_middleware(RegistrationMiddleware())
     dp.include_router(setup_routers())
 

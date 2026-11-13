@@ -23,6 +23,12 @@ class Config:
     port: int
     drop_pending_updates: bool
     proxy_url: str
+    default_avatar_male: str = ""
+    default_avatar_female: str = ""
+
+    def default_avatar(self, gender: str) -> str:
+        """شناسهٔ عکس پیش‌فرض برای جنسیت داده‌شده (اگر تنظیم شده باشد)."""
+        return self.default_avatar_male if gender == "male" else self.default_avatar_female
 
     @property
     def webhook_url(self) -> str:
@@ -78,4 +84,6 @@ def load_config() -> Config:
         port=port,
         drop_pending_updates=_as_bool(os.getenv("DROP_PENDING_UPDATES")),
         proxy_url=proxy_url,
+        default_avatar_male=os.getenv("DEFAULT_AVATAR_MALE", "").strip(),
+        default_avatar_female=os.getenv("DEFAULT_AVATAR_FEMALE", "").strip(),
     )

@@ -19,6 +19,7 @@ from aiogram import BaseMiddleware, F, Router
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 import db
+from config import Config
 from keyboards import (
     CB_GENDER_FEMALE,
     CB_GENDER_MALE,
@@ -164,19 +165,32 @@ class RegistrationMiddleware(BaseMiddleware):
 
 
 @router.callback_query(F.data.in_(GENDER_LABELS))
-async def handle_gender_choice(callback: CallbackQuery) -> None:
+async def handle_gender_choice(callback: CallbackQuery, config: Config) -> None:
     if not callback.from_user or not callback.message:
         await callback.answer()
         return
 
     user = callback.from_user
     await db.get_or_create_user(user.id)
-    profile = await db.update_user(user.id, gender=GENDER_VALUES[callback.data])
+
+    # همان لحظهٔ انتخاب جنسیت، عکس پیش‌فرض همان جنسیت در پروفایل ذخیره می‌شود.
+    gender = GENDER_VALUES[callback.data]
+    avatar = config.default_avatar(gender)
+    fields: dict[str, Any] = {"gender": gender}
+    if avatar:
+        fields["profile_photo_id"] = avatar
+    else:
+        logger.warning("عکس پیش‌فرض جنسیت %s در .env تنظیم نشده است", gender)
+
+    profile = await db.update_user(user.id, **fields)
     label = GENDER_LABELS[callback.data]
-    logger.info("جنسیت کاربر %s ثبت شد: %s", user.id, GENDER_VALUES[callback.data])
+    logger.info("جنسیت کاربر %s ثبت شد: %s", user.id, gender)
 
     await callback.answer("ثبت شد ✅")
-    await callback.message.edit_text(f"جنسیت تو ثبت شد: <b>{label}</b> ✅")
+    await callback.message.edit_text(
+        f"جنسیت تو ثبت شد: <b>{label}</b> ✅",
+        reply_markup=None,
+    )
 
     if profile and not profile["registration"]:
         await ask_next_step(callback.message, user.id, profile)
