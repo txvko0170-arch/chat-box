@@ -1,19 +1,24 @@
 from __future__ import annotations
 
+import logging
+from typing import Any
 from urllib.parse import quote
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message
 
+import db
 from keyboards import BTN_HELP, BTN_SETTINGS, BTN_SHARE
+
+logger = logging.getLogger(__name__)
 
 router = Router(name="menu")
 
-SETTINGS_TEXT = (
-    "⚙️ تنظیمات\n\n"
-    "این بخش به‌زودی فعال می‌شود.\n"
-    "اینجا می‌تونی اعلان‌ها، حریم خصوصی و اطلاعات حساب را مدیریت کنی."
-)
+SUBSCRIPTION_LABELS = {
+    db.SUBSCRIPTION_FREE: "رایگان",
+    db.SUBSCRIPTION_PREMIUM: "ویژه",
+}
 
 HELP_TEXT = (
     "❓ راهنما\n\n"
@@ -41,9 +46,46 @@ async def handle_share(message: Message) -> None:
     )
 
 
+def settings_text(profile: dict[str, Any]) -> str:
+    """اطلاعات پروفایل به ترتیب خواسته‌شده."""
+
+    def value(key: str) -> Any:
+        item = profile.get(key)
+        return item if item not in (None, "") else "—"
+
+    status = profile.get("subscription_status")
+    return (
+        "⚙️ تنظیمات\n\n"
+        f"👤 نام: {value('name')}\n"
+        f"🎂 سن: {value('age')}\n"
+        f"🌍 کشور: {value('country')}\n"
+        f"🗺 استان: {value('province')}\n"
+        f"🏙 شهر: {value('city')}\n"
+        f"🪙 سکه: {profile.get('coins', 0)}\n"
+        f"💎 اشتراک: {SUBSCRIPTION_LABELS.get(status, status or '—')}\n"
+        f"👥 دنبال‌کنندگان: {profile.get('followers', 0)}\n"
+        f"➡️ دنبال‌شده‌ها: {profile.get('following', 0)}"
+    )
+
+
 @router.message(F.text == BTN_SETTINGS)
 async def handle_settings(message: Message) -> None:
-    await message.answer(SETTINGS_TEXT)
+    user = message.from_user
+    profile = await db.get_profile(user.id) if user else None
+    if not profile:
+        await message.answer("پروفایلت پیدا نشد. یک‌بار /start را بفرست.")
+        return
+
+    text = settings_text(profile)
+    photo = profile.get("profile_photo_id")
+    if photo:
+        try:
+            await message.answer_photo(photo=photo, caption=text)
+            return
+        except TelegramBadRequest:
+            logger.warning("ارسال عکس پروفایل کاربر %s ناموفق بود", user.id)
+
+    await message.answer(text)
 
 
 @router.message(F.text == BTN_HELP)
