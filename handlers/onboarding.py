@@ -1,12 +1,13 @@
-"""مرحلهٔ آشنایی: گرفتن جنسیت و نام از کاربر.
+"""ثبت‌نام کاربر: گرفتن جنسیت، سن و نام.
 
-هر پیامی که کاربر می‌فرستد یک‌بار از میدل‌ور زیر رد می‌شود. ترتیب بررسی:
+هر پیامی که کاربر می‌فرستد یک‌بار از میدل‌ور زیر رد می‌شود:
 
 1. اگر کاربر در حال چت است (`state == chatting`)، پیامش بدون تغییر رد می‌شود.
-2. اگر `state == ask-name` باشد، همین پیام به‌عنوان نام بررسی می‌شود.
-3. اگر جنسیت ثبت نشده باشد، دو دکمهٔ شیشه‌ای پسر/دختر فرستاده می‌شود.
-4. اگر نام تأیید‌نشده باشد، `state` روی `ask-name` می‌رود و نام خواسته می‌شود.
-5. در غیر این صورت پیام به هندلرهای عادی می‌رسد.
+2. اگر `registration` صفر باشد، ثبت‌نام ادامه پیدا می‌کند: جنسیت با دکمهٔ
+   شیشه‌ای، سن با عدد ۱۰ تا ۹۹ و نام با متن. برای هر مرحله یک `state` در
+   دیتابیس ثبت می‌شود (`ask-gender`، `ask-age`، `ask-name`).
+3. بعد از تکمیل هر سه، `registration` یک می‌شود و کاربر به هندلرهای عادی
+   می‌رسد.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 router = Router(name="onboarding")
 
 MAX_NAME_LENGTH = 10
+MIN_AGE = 10
+MAX_AGE = 99
 
 GENDER_PROMPT = (
     "قبل از ادامه، جنسیتت رو انتخاب کن 👇\n\n"
@@ -48,6 +51,16 @@ GENDER_VALUES = {
     CB_GENDER_FEMALE: "female",
 }
 
+AGE_PROMPT = (
+    "سنت رو بنویس 🎂\n\n"
+    f"یک عدد بین {MIN_AGE} تا {MAX_AGE} بفرست."
+)
+
+AGE_INVALID_TEXT = (
+    "سنی که ارسال کرده قابل قبول نیست ❌\n\n"
+    f"یک عدد بین {MIN_AGE} تا {MAX_AGE} بفرست."
+)
+
 NAME_PROMPT = (
     "اسمت رو برام بنویس ✍️\n\n"
     f"اسم باید حداکثر {MAX_NAME_LENGTH} حرف باشد و با / شروع نشود."
@@ -58,11 +71,41 @@ NAME_INVALID_TEXT = (
     f"اسم رو بدون / و با حداکثر {MAX_NAME_LENGTH} حرف دوباره بفرست."
 )
 
-NAME_SAVED_TEXT = "اسم تو ثبت شد: <b>{name}</b> ✅"
+REGISTERED_TEXT = (
+    "ثبت‌نامت کامل شد ✅\n\n"
+    "از این به بعد می‌تونی از ربات استفاده کنی. یکی از گزینه‌های منو را انتخاب کن."
+)
+
+PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
-class OnboardingMiddleware(BaseMiddleware):
-    """کاربر را قدم‌به‌قدم تا تکمیل جنسیت و نام هدایت می‌کند."""
+def parse_age(text: str) -> int | None:
+    """عدد سن را از متن می‌خواند (ارقام فارسی/عربی هم قبول است)."""
+    digits = text.strip().translate(PERSIAN_DIGITS)
+    if not digits.isdigit():
+        return None
+    age = int(digits)
+    return age if MIN_AGE <= age <= MAX_AGE else None
+
+
+async def ask_next_step(message: Message, user_id: int, profile: dict[str, Any]) -> None:
+    """مرحلهٔ بعدی ثبت‌نام را می‌پرسد یا اگر همه چیز ثبت شده، ثبت‌نام را کامل می‌کند."""
+    if not profile["gender"]:
+        await db.set_state(user_id, db.STATE_ASK_GENDER)
+        await message.answer(GENDER_PROMPT, reply_markup=gender_keyboard())
+    elif profile["age"] is None:
+        await db.set_state(user_id, db.STATE_ASK_AGE)
+        await message.answer(AGE_PROMPT)
+    elif not profile["name"]:
+        await db.set_state(user_id, db.STATE_ASK_NAME)
+        await message.answer(NAME_PROMPT)
+    else:
+        await db.update_user(user_id, registration=1, state=db.STATE_IDLE)
+        await message.answer(REGISTERED_TEXT, reply_markup=main_menu_keyboard())
+
+
+class RegistrationMiddleware(BaseMiddleware):
+    """تا کامل‌نشدن ثبت‌نام، جلوی استفادهٔ کاربر از ربات را می‌گیرد."""
 
     async def __call__(
         self,
@@ -86,23 +129,28 @@ class OnboardingMiddleware(BaseMiddleware):
         if profile["state"] == db.STATE_CHATTING:
             return await handler(event, data)
 
-        if profile["state"] == db.STATE_ASK_NAME:
-            await self._handle_name(event, user, profile)
-            return None
-
-        if not profile["gender"]:
-            await event.answer(GENDER_PROMPT, reply_markup=gender_keyboard())
-            return None
-
-        if not profile["name"]:
-            await db.set_state(user.id, db.STATE_ASK_NAME)
-            await event.answer(NAME_PROMPT)
+        if not profile["registration"]:
+            if profile["state"] == db.STATE_ASK_AGE:
+                await self._handle_age(event, user, profile)
+            elif profile["state"] == db.STATE_ASK_NAME:
+                await self._handle_name(event, user)
+            else:
+                await ask_next_step(event, user.id, profile)
             return None
 
         return await handler(event, data)
 
-    async def _handle_name(self, event: Message, user: Any, profile: dict[str, Any]) -> None:
-        """نامی که کاربر در حالت ask-name فرستاده را بررسی و ذخیره می‌کند."""
+    async def _handle_age(self, event: Message, user: Any, profile: dict[str, Any]) -> None:
+        age = parse_age(event.text or "")
+        if age is None:
+            await event.answer(AGE_INVALID_TEXT)
+            return
+
+        updated = await db.update_user(user.id, age=age)
+        logger.info("سن کاربر %s ثبت شد: %s", user.id, age)
+        await ask_next_step(event, user.id, updated or profile)
+
+    async def _handle_name(self, event: Message, user: Any) -> None:
         name = " ".join((event.text or "").split())
 
         if not name or name.startswith("/") or len(name) > MAX_NAME_LENGTH:
@@ -110,10 +158,9 @@ class OnboardingMiddleware(BaseMiddleware):
             return
 
         await db.set_name(user.id, name)
-        logger.info("نام کاربر %s ثبت شد: %s", user.id, name)
-        await event.answer(
-            NAME_SAVED_TEXT.format(name=name), reply_markup=main_menu_keyboard()
-        )
+        await db.update_user(user.id, registration=1)
+        logger.info("ثبت‌نام کاربر %s کامل شد: %s", user.id, name)
+        await event.answer(REGISTERED_TEXT, reply_markup=main_menu_keyboard())
 
 
 @router.callback_query(F.data.in_(GENDER_LABELS))
@@ -131,9 +178,8 @@ async def handle_gender_choice(callback: CallbackQuery) -> None:
     await callback.answer("ثبت شد ✅")
     await callback.message.edit_text(f"جنسیت تو ثبت شد: <b>{label}</b> ✅")
 
-    if profile and not profile["name"]:
-        await db.set_state(user.id, db.STATE_ASK_NAME)
-        await callback.message.answer(NAME_PROMPT)
+    if profile and not profile["registration"]:
+        await ask_next_step(callback.message, user.id, profile)
         return
 
     await callback.message.answer(

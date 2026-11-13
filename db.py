@@ -35,6 +35,8 @@ USER_FIELDS = {
 STATE_IDLE = "idle"
 STATE_SEARCHING = "searching"
 STATE_CHATTING = "chatting"
+STATE_ASK_GENDER = "ask-gender"
+STATE_ASK_AGE = "ask-age"
 STATE_ASK_NAME = "ask-name"
 
 SUBSCRIPTION_FREE = "free"
