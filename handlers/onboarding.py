@@ -78,7 +78,7 @@ class OnboardingMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         try:
-            profile = await db.get_or_create_user(user.id, name=user.first_name)
+            profile = await db.get_or_create_user(user.id)
         except Exception:  # خطای دیتابیس نباید ربات را از کار بیندازد
             logger.exception("خواندن پروفایل کاربر %s ناموفق بود", user.id)
             return await handler(event, data)
@@ -94,7 +94,7 @@ class OnboardingMiddleware(BaseMiddleware):
             await event.answer(GENDER_PROMPT, reply_markup=gender_keyboard())
             return None
 
-        if not profile["name_confirmed"]:
+        if not profile["name"]:
             await db.set_state(user.id, db.STATE_ASK_NAME)
             await event.answer(NAME_PROMPT)
             return None
@@ -123,7 +123,7 @@ async def handle_gender_choice(callback: CallbackQuery) -> None:
         return
 
     user = callback.from_user
-    await db.get_or_create_user(user.id, name=user.first_name)
+    await db.get_or_create_user(user.id)
     profile = await db.update_user(user.id, gender=GENDER_VALUES[callback.data])
     label = GENDER_LABELS[callback.data]
     logger.info("جنسیت کاربر %s ثبت شد: %s", user.id, GENDER_VALUES[callback.data])
@@ -131,7 +131,7 @@ async def handle_gender_choice(callback: CallbackQuery) -> None:
     await callback.answer("ثبت شد ✅")
     await callback.message.edit_text(f"جنسیت تو ثبت شد: <b>{label}</b> ✅")
 
-    if profile and not profile["name_confirmed"]:
+    if profile and not profile["name"]:
         await db.set_state(user.id, db.STATE_ASK_NAME)
         await callback.message.answer(NAME_PROMPT)
         return

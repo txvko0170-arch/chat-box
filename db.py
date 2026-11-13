@@ -20,7 +20,7 @@ DB_PATH = Path(os.getenv("DB_PATH", "").strip() or BASE_DIR / "data" / "bot.db")
 # ستون‌هایی که update_user اجازهٔ تغییرشان را دارد.
 USER_FIELDS = {
     "name",
-    "name_confirmed",
+    "registration",
     "gender",
     "age",
     "country",
@@ -48,8 +48,8 @@ PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS users (
     user_id             INTEGER PRIMARY KEY,
-    name                TEXT,
-    name_confirmed      INTEGER NOT NULL DEFAULT 0,
+    name                TEXT DEFAULT NULL,
+    registration        INTEGER NOT NULL DEFAULT 0,
     gender              TEXT CHECK (gender IS NULL OR gender IN ('male', 'female', 'other')),
     age                 INTEGER CHECK (age IS NULL OR age BETWEEN 1 AND 120),
     country             TEXT,
@@ -98,13 +98,15 @@ async def init_db() -> None:
     """ساخت جدول‌ها در صورت نبود و اضافه‌کردن ستون‌های جدید به دیتابیس‌های قدیمی."""
     async with _connect() as conn:
         await conn.executescript(SCHEMA)
-        # دیتابیس‌هایی که قبل از افزودن این ستون ساخته شده‌اند.
+        # هم‌سو کردن دیتابیس‌هایی که با اسکیمای قبلی ساخته شده‌اند.
         cursor = await conn.execute("PRAGMA table_info(users)")
         columns = {row["name"] for row in await cursor.fetchall()}
-        if "name_confirmed" not in columns:
+        if "registration" not in columns:
             await conn.execute(
-                "ALTER TABLE users ADD COLUMN name_confirmed INTEGER NOT NULL DEFAULT 0"
+                "ALTER TABLE users ADD COLUMN registration INTEGER NOT NULL DEFAULT 0"
             )
+        if "name_confirmed" in columns:
+            await conn.execute("ALTER TABLE users DROP COLUMN name_confirmed")
 
 
 async def _fetch_user(conn: aiosqlite.Connection, user_id: int) -> dict[str, Any] | None:
@@ -117,13 +119,10 @@ async def _ensure_user(conn: aiosqlite.Connection, user_id: int) -> None:
     await conn.execute("INSERT OR IGNORE INTO users (user_id) VALUES (?)", (user_id,))
 
 
-async def get_or_create_user(user_id: int, name: str | None = None) -> dict[str, Any]:
-    """کاربر را برمی‌گرداند و اگر نبود با نام داده‌شده می‌سازد."""
+async def get_or_create_user(user_id: int) -> dict[str, Any]:
+    """کاربر را برمی‌گرداند و اگر نبود فقط با شناسه‌اش می‌سازد (نام خالی می‌ماند)."""
     async with _connect() as conn:
-        await conn.execute(
-            "INSERT OR IGNORE INTO users (user_id, name) VALUES (?, ?)",
-            (user_id, name),
-        )
+        await conn.execute("INSERT OR IGNORE INTO users (user_id) VALUES (?)", (user_id,))
         user = await _fetch_user(conn, user_id)
     assert user is not None
     return user
@@ -161,7 +160,7 @@ async def set_name(user_id: int, name: str) -> dict[str, Any] | None:
     async with _connect() as conn:
         await _ensure_user(conn, user_id)
         await conn.execute(
-            "UPDATE users SET name = ?, name_confirmed = 1, "
+            "UPDATE users SET name = ?, "
             "state = CASE WHEN state = ? THEN ? ELSE state END, "
             "updated_at = datetime('now') WHERE user_id = ?",
             (name, STATE_ASK_NAME, STATE_IDLE, user_id),

@@ -38,9 +38,9 @@ async def cmd_start(message: Message) -> None:
     needs_gender = needs_name = False
     if user:
         try:
-            profile = await db.get_or_create_user(user.id, name=user.first_name)
+            profile = await db.get_or_create_user(user.id)
             needs_gender = not profile["gender"]
-            needs_name = not needs_gender and not profile["name_confirmed"]
+            needs_name = not needs_gender and not profile["name"]
             if needs_name and profile["state"] != db.STATE_ASK_NAME:
                 await db.set_state(user.id, db.STATE_ASK_NAME)
             await save_profile_photo(message, user.id)
