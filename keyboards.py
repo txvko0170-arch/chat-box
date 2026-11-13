@@ -22,10 +22,11 @@ CB_TARGET_FILTERED = "connect:filtered"
 CB_GENDER_MALE = "gender:male"
 CB_GENDER_FEMALE = "gender:female"
 
-CB_SETTINGS_FOLLOWERS = "settings:followers"
-CB_SETTINGS_FOLLOWING = "settings:following"
-CB_SETTINGS_LIKES = "settings:likes"
-CB_SETTINGS_EDIT = "settings:edit"
+BTN_SETTINGS_FOLLOWERS = "👥 دنبال‌کننده‌ها"
+BTN_SETTINGS_FOLLOWING = "➡️ دنبال‌شده‌ها"
+BTN_SETTINGS_LIKES = "❤️ لایک‌ها"
+BTN_SETTINGS_EDIT = "✏️ تغییر پروفایل"
+BTN_SETTINGS_BACK = "🔙 بازگشت به منو"
 
 
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
@@ -53,27 +54,19 @@ def gender_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-def settings_menu_keyboard() -> InlineKeyboardMarkup:
-    """منوی تنظیمات: دنبال‌کننده‌ها، دنبال‌شده‌ها، لایک‌ها و تغییر پروفایل."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def settings_menu_keyboard() -> ReplyKeyboardMarkup:
+    """منوی تنظیمات با دکمه‌های پایین صفحه."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
             [
-                InlineKeyboardButton(
-                    text="👥 دنبال‌کننده‌ها", callback_data=CB_SETTINGS_FOLLOWERS
-                )
+                KeyboardButton(text=BTN_SETTINGS_FOLLOWERS),
+                KeyboardButton(text=BTN_SETTINGS_FOLLOWING),
             ],
-            [
-                InlineKeyboardButton(
-                    text="➡️ دنبال‌شده‌ها", callback_data=CB_SETTINGS_FOLLOWING
-                )
-            ],
-            [InlineKeyboardButton(text="❤️ لایک‌ها", callback_data=CB_SETTINGS_LIKES)],
-            [
-                InlineKeyboardButton(
-                    text="✏️ تغییر پروفایل", callback_data=CB_SETTINGS_EDIT
-                )
-            ],
-        ]
+            [KeyboardButton(text=BTN_SETTINGS_LIKES), KeyboardButton(text=BTN_SETTINGS_EDIT)],
+            [KeyboardButton(text=BTN_SETTINGS_BACK)],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder="یک گزینه را انتخاب کنید…",
     )
 
 
