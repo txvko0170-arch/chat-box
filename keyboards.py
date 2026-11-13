@@ -22,6 +22,11 @@ CB_TARGET_FILTERED = "connect:filtered"
 CB_GENDER_MALE = "gender:male"
 CB_GENDER_FEMALE = "gender:female"
 
+CB_SETTINGS_FOLLOWERS = "settings:followers"
+CB_SETTINGS_FOLLOWING = "settings:following"
+CB_SETTINGS_LIKES = "settings:likes"
+CB_SETTINGS_EDIT = "settings:edit"
+
 
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد اصلی که همیشه پایین صفحه نمایش داده می‌شود."""
@@ -44,6 +49,30 @@ def gender_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="👦 پسر", callback_data=CB_GENDER_MALE),
                 InlineKeyboardButton(text="👧 دختر", callback_data=CB_GENDER_FEMALE),
             ]
+        ]
+    )
+
+
+def settings_menu_keyboard() -> InlineKeyboardMarkup:
+    """منوی تنظیمات: دنبال‌کننده‌ها، دنبال‌شده‌ها، لایک‌ها و تغییر پروفایل."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="👥 دنبال‌کننده‌ها", callback_data=CB_SETTINGS_FOLLOWERS
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="➡️ دنبال‌شده‌ها", callback_data=CB_SETTINGS_FOLLOWING
+                )
+            ],
+            [InlineKeyboardButton(text="❤️ لایک‌ها", callback_data=CB_SETTINGS_LIKES)],
+            [
+                InlineKeyboardButton(
+                    text="✏️ تغییر پروفایل", callback_data=CB_SETTINGS_EDIT
+                )
+            ],
         ]
     )
 

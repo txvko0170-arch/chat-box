@@ -6,10 +6,19 @@ from urllib.parse import quote
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 import db
-from keyboards import BTN_HELP, BTN_SETTINGS, BTN_SHARE
+from keyboards import (
+    BTN_HELP,
+    BTN_SETTINGS,
+    BTN_SHARE,
+    CB_SETTINGS_EDIT,
+    CB_SETTINGS_FOLLOWERS,
+    CB_SETTINGS_FOLLOWING,
+    CB_SETTINGS_LIKES,
+    settings_menu_keyboard,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +28,17 @@ SUBSCRIPTION_LABELS = {
     db.SUBSCRIPTION_FREE: "رایگان",
     db.SUBSCRIPTION_PREMIUM: "ویژه",
 }
+
+SETTINGS_LISTS = {
+    CB_SETTINGS_FOLLOWERS: ("👥 دنبال‌کننده‌ها", db.followers),
+    CB_SETTINGS_FOLLOWING: ("➡️ دنبال‌شده‌ها", db.following),
+    CB_SETTINGS_LIKES: ("❤️ لایک‌ها", db.likers),
+}
+
+PROFILE_EDIT_TEXT = (
+    "✏️ تغییر پروفایل\n\n"
+    "این بخش به‌زودی فعال می‌شود."
+)
 
 HELP_TEXT = (
     "❓ راهنما\n\n"
@@ -80,12 +100,42 @@ async def handle_settings(message: Message) -> None:
     photo = profile.get("profile_photo_id")
     if photo:
         try:
-            await message.answer_photo(photo=photo, caption=text)
+            await message.answer_photo(
+                photo=photo, caption=text, reply_markup=settings_menu_keyboard()
+            )
             return
         except TelegramBadRequest:
             logger.warning("ارسال عکس پروفایل کاربر %s ناموفق بود", user.id)
 
-    await message.answer(text)
+    await message.answer(text, reply_markup=settings_menu_keyboard())
+
+
+@router.callback_query(F.data.in_(SETTINGS_LISTS))
+async def handle_settings_list(callback: CallbackQuery) -> None:
+    title, loader = SETTINGS_LISTS[callback.data]
+    user_ids = await loader(callback.from_user.id)
+    names = await db.get_names(user_ids)
+    await callback.answer()
+
+    if not callback.message:
+        return
+
+    if not user_ids:
+        await callback.message.answer(f"{title}\n\nهنوز کسی اینجا نیست.")
+        return
+
+    lines = [
+        f"{index}. {names.get(user_id) or f'کاربر {user_id}'}"
+        for index, user_id in enumerate(user_ids, 1)
+    ]
+    await callback.message.answer(f"{title} ({len(user_ids)})\n\n" + "\n".join(lines))
+
+
+@router.callback_query(F.data == CB_SETTINGS_EDIT)
+async def handle_settings_edit(callback: CallbackQuery) -> None:
+    await callback.answer()
+    if callback.message:
+        await callback.message.answer(PROFILE_EDIT_TEXT)
 
 
 @router.message(F.text == BTN_HELP)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Sequence
 
 import aiosqlite
 
@@ -256,6 +256,20 @@ async def likers(user_id: int) -> list[int]:
 async def liked_users(user_id: int) -> list[int]:
     """کسانی که این کاربر لایکشان کرده است."""
     return await _link_ids(LINK_LIKE, "source_id", user_id)
+
+
+async def get_names(user_ids: Sequence[int]) -> dict[int, str | None]:
+    """نام چند کاربر را با یک کوئری برمی‌گرداند."""
+    ids = list(dict.fromkeys(int(user_id) for user_id in user_ids))
+    if not ids:
+        return {}
+    placeholders = ",".join("?" * len(ids))
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            f"SELECT user_id, name FROM users WHERE user_id IN ({placeholders})", ids
+        )
+        rows = await cursor.fetchall()
+    return {int(row["user_id"]): row["name"] for row in rows}
 
 
 async def link_counts(user_id: int) -> dict[str, int]:
