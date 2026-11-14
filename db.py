@@ -1,13 +1,21 @@
 """دیتابیس SQLite برای نگهداری اطلاعات کاربران ربات.
 
-هر کاربر با شناسهٔ عددی تلگرام (user_id) شناخته می‌شود. رابطه‌های اجتماعی
-(دنبال‌کردن و لایک) در جدول user_links ذخیره می‌شوند تا هم شمارش سریع باشد و
-هم فهرست کامل هر طرف به‌راحتی به دست بیاید.
+هر کاربر دو شناسه دارد:
+
+* ``telegram_id`` — شناسهٔ عددی تلگرام، کلید اصلی و یکتا.
+* ``user_id`` — شناسهٔ هشت‌حرفی خود ربات (حرف و رقم) که یکتاست و با دستور
+  ``/user_id`` پروفایل همان فرد نمایش داده می‌شود.
+
+رابطه‌های اجتماعی (دنبال‌کردن و لایک) در جدول user_links ذخیره می‌شوند تا هم
+شمارش سریع باشد و هم فهرست کامل هر طرف به‌راحتی به دست بیاید.
 """
 
 from __future__ import annotations
 
 import os
+import secrets
+import sqlite3
+import string
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Sequence
@@ -32,6 +40,9 @@ USER_FIELDS = {
     "profile_photo_id",
 }
 
+PUBLIC_ID_LENGTH = 8
+PUBLIC_ID_ALPHABET = string.ascii_letters + string.digits
+
 STATE_IDLE = "idle"
 STATE_SEARCHING = "searching"
 STATE_CHATTING = "chatting"
@@ -49,7 +60,8 @@ SCHEMA = """
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS users (
-    user_id             INTEGER PRIMARY KEY,
+    telegram_id         INTEGER PRIMARY KEY,
+    user_id             TEXT NOT NULL UNIQUE,
     name                TEXT DEFAULT NULL,
     registration        INTEGER NOT NULL DEFAULT 0,
     gender              TEXT CHECK (gender IS NULL OR gender IN ('male', 'female', 'other')),
@@ -67,8 +79,8 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS user_links (
     kind       TEXT NOT NULL CHECK (kind IN ('follow', 'like')),
-    source_id  INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    target_id  INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    source_id  INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    target_id  INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (kind, source_id, target_id),
     CHECK (source_id <> target_id)
@@ -76,6 +88,11 @@ CREATE TABLE IF NOT EXISTS user_links (
 
 CREATE INDEX IF NOT EXISTS idx_user_links_target ON user_links (kind, target_id);
 """
+
+
+def generate_user_id() -> str:
+    """یک شناسهٔ تصادفی هشت‌حرفی از حرف و رقم می‌سازد."""
+    return "".join(secrets.choice(PUBLIC_ID_ALPHABET) for _ in range(PUBLIC_ID_LENGTH))
 
 
 @asynccontextmanager
@@ -96,106 +113,176 @@ async def _connect() -> AsyncIterator[aiosqlite.Connection]:
         await conn.close()
 
 
+async def _unique_public_id(conn: aiosqlite.Connection) -> str:
+    """شناسه‌ای می‌سازد که قبلاً در جدول نبوده است."""
+    while True:
+        public_id = generate_user_id()
+        cursor = await conn.execute(
+            "SELECT 1 FROM users WHERE user_id = ? COLLATE NOCASE", (public_id,)
+        )
+        if await cursor.fetchone() is None:
+            return public_id
+
+
+async def _insert_user(conn: aiosqlite.Connection, telegram_id: int) -> bool:
+    """کاربر را با یک شناسهٔ یکتا می‌سازد؛ اگر از قبل بود False برمی‌گرداند."""
+    for _ in range(10):
+        try:
+            await conn.execute(
+                "INSERT INTO users (telegram_id, user_id) VALUES (?, ?)",
+                (telegram_id, await _unique_public_id(conn)),
+            )
+            return True
+        except sqlite3.IntegrityError:
+            cursor = await conn.execute(
+                "SELECT 1 FROM users WHERE telegram_id = ?", (telegram_id,)
+            )
+            if await cursor.fetchone() is not None:
+                return False
+    raise RuntimeError("ساخت شناسهٔ یکتا برای کاربر ناموفق بود")
+
+
 async def init_db() -> None:
-    """ساخت جدول‌ها در صورت نبود و اضافه‌کردن ستون‌های جدید به دیتابیس‌های قدیمی."""
+    """ساخت جدول‌ها و هم‌سو کردن دیتابیس‌های قدیمی."""
     async with _connect() as conn:
         await conn.executescript(SCHEMA)
-        # هم‌سو کردن دیتابیس‌هایی که با اسکیمای قبلی ساخته شده‌اند.
+        await _migrate(conn)
+
+
+async def _migrate(conn: aiosqlite.Connection) -> None:
+    cursor = await conn.execute("PRAGMA table_info(users)")
+    columns = {row["name"] for row in await cursor.fetchall()}
+
+    # دیتابیس‌های قدیمی: شناسهٔ تلگرام در ستون user_id ذخیره شده بود.
+    if "telegram_id" not in columns:
+        await conn.execute("ALTER TABLE users RENAME COLUMN user_id TO telegram_id")
         cursor = await conn.execute("PRAGMA table_info(users)")
         columns = {row["name"] for row in await cursor.fetchall()}
-        if "registration" not in columns:
-            await conn.execute(
-                "ALTER TABLE users ADD COLUMN registration INTEGER NOT NULL DEFAULT 0"
-            )
-        if "name_confirmed" in columns:
-            await conn.execute("ALTER TABLE users DROP COLUMN name_confirmed")
+
+    if "registration" not in columns:
+        await conn.execute(
+            "ALTER TABLE users ADD COLUMN registration INTEGER NOT NULL DEFAULT 0"
+        )
+
+    if "name_confirmed" in columns:
+        await conn.execute("ALTER TABLE users DROP COLUMN name_confirmed")
+
+    if "user_id" not in columns:
+        await conn.execute("ALTER TABLE users ADD COLUMN user_id TEXT")
+
+    # پرکردن شناسهٔ ربات برای رکوردهای قدیمی.
+    cursor = await conn.execute(
+        "SELECT telegram_id FROM users WHERE user_id IS NULL OR user_id = ''"
+    )
+    for row in await cursor.fetchall():
+        await conn.execute(
+            "UPDATE users SET user_id = ? WHERE telegram_id = ?",
+            (await _unique_public_id(conn), row["telegram_id"]),
+        )
+
+    await conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_user_id ON users (user_id)"
+    )
 
 
-async def _fetch_user(conn: aiosqlite.Connection, user_id: int) -> dict[str, Any] | None:
-    cursor = await conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+async def _fetch_user(
+    conn: aiosqlite.Connection, telegram_id: int
+) -> dict[str, Any] | None:
+    cursor = await conn.execute(
+        "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
+    )
     row = await cursor.fetchone()
     return dict(row) if row else None
 
 
-async def _ensure_user(conn: aiosqlite.Connection, user_id: int) -> None:
-    await conn.execute("INSERT OR IGNORE INTO users (user_id) VALUES (?)", (user_id,))
-
-
-async def get_or_create_user(user_id: int) -> dict[str, Any]:
-    """کاربر را برمی‌گرداند و اگر نبود فقط با شناسه‌اش می‌سازد (نام خالی می‌ماند)."""
+async def get_or_create_user(telegram_id: int) -> dict[str, Any]:
+    """کاربر را با شناسهٔ رباتش برمی‌گرداند و اگر نبود می‌سازد."""
     async with _connect() as conn:
-        await conn.execute("INSERT OR IGNORE INTO users (user_id) VALUES (?)", (user_id,))
-        user = await _fetch_user(conn, user_id)
+        user = await _fetch_user(conn, telegram_id)
+        if user is None:
+            await _insert_user(conn, telegram_id)
+            user = await _fetch_user(conn, telegram_id)
     assert user is not None
     return user
 
 
-async def get_user(user_id: int) -> dict[str, Any] | None:
+async def get_user(telegram_id: int) -> dict[str, Any] | None:
     async with _connect() as conn:
-        return await _fetch_user(conn, user_id)
+        return await _fetch_user(conn, telegram_id)
 
 
-async def update_user(user_id: int, **fields: Any) -> dict[str, Any] | None:
+async def get_user_by_user_id(user_id: str) -> dict[str, Any] | None:
+    """کاربر را با شناسهٔ هشت‌حرفی ربات پیدا می‌کند (به بزرگی/کوچکی حروف حساس نیست)."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT * FROM users WHERE user_id = ? COLLATE NOCASE", (user_id.strip(),)
+        )
+        row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def update_user(telegram_id: int, **fields: Any) -> dict[str, Any] | None:
     """به‌روزرسانی فیلدهای مجاز پروفایل و برگرداندن رکورد جدید."""
     unknown = set(fields) - USER_FIELDS
     if unknown:
         raise ValueError(f"فیلد نامعتبر: {', '.join(sorted(unknown))}")
     if not fields:
-        return await get_user(user_id)
+        return await get_user(telegram_id)
 
     columns = ", ".join(f"{column} = ?" for column in fields)
-    values = [*fields.values(), user_id]
+    values = [*fields.values(), telegram_id]
     async with _connect() as conn:
         await conn.execute(
-            f"UPDATE users SET {columns}, updated_at = datetime('now') WHERE user_id = ?",
+            f"UPDATE users SET {columns}, updated_at = datetime('now') "
+            f"WHERE telegram_id = ?",
             values,
         )
-        return await _fetch_user(conn, user_id)
+        return await _fetch_user(conn, telegram_id)
 
 
-async def set_state(user_id: int, state: str) -> None:
-    await update_user(user_id, state=state)
+async def set_state(telegram_id: int, state: str) -> None:
+    await update_user(telegram_id, state=state)
 
 
-async def set_name(user_id: int, name: str) -> dict[str, Any] | None:
+async def set_name(telegram_id: int, name: str) -> dict[str, Any] | None:
     """ثبت نامی که خود کاربر وارد کرده است."""
     async with _connect() as conn:
-        await _ensure_user(conn, user_id)
+        await _insert_user(conn, telegram_id)
         await conn.execute(
             "UPDATE users SET name = ?, "
             "state = CASE WHEN state = ? THEN ? ELSE state END, "
-            "updated_at = datetime('now') WHERE user_id = ?",
-            (name, STATE_ASK_NAME, STATE_IDLE, user_id),
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (name, STATE_ASK_NAME, STATE_IDLE, telegram_id),
         )
-        return await _fetch_user(conn, user_id)
+        return await _fetch_user(conn, telegram_id)
 
 
-async def add_coins(user_id: int, amount: int) -> dict[str, Any] | None:
+async def add_coins(telegram_id: int, amount: int) -> dict[str, Any] | None:
     """افزودن/کاستن سکه؛ موجودی هرگز منفی نمی‌شود."""
     async with _connect() as conn:
-        await _ensure_user(conn, user_id)
+        await _insert_user(conn, telegram_id)
         await conn.execute(
             "UPDATE users SET coins = MAX(0, coins + ?), updated_at = datetime('now') "
-            "WHERE user_id = ?",
-            (amount, user_id),
+            "WHERE telegram_id = ?",
+            (amount, telegram_id),
         )
-        return await _fetch_user(conn, user_id)
+        return await _fetch_user(conn, telegram_id)
 
 
-async def set_subscription_status(user_id: int, status: str) -> None:
-    await update_user(user_id, subscription_status=status)
+async def set_subscription_status(telegram_id: int, status: str) -> None:
+    await update_user(telegram_id, subscription_status=status)
 
 
-async def set_profile_photo(user_id: int, file_id: str) -> None:
-    await update_user(user_id, profile_photo_id=file_id)
+async def set_profile_photo(telegram_id: int, file_id: str) -> None:
+    await update_user(telegram_id, profile_photo_id=file_id)
 
 
 async def _add_link(kind: str, source_id: int, target_id: int) -> None:
     if source_id == target_id:
         raise ValueError("کاربر نمی‌تواند با خودش رابطه بسازد.")
     async with _connect() as conn:
-        await _ensure_user(conn, source_id)
-        await _ensure_user(conn, target_id)
+        await _insert_user(conn, source_id)
+        await _insert_user(conn, target_id)
         await conn.execute(
             "INSERT OR IGNORE INTO user_links (kind, source_id, target_id) VALUES (?, ?, ?)",
             (kind, source_id, target_id),
@@ -210,13 +297,13 @@ async def _remove_link(kind: str, source_id: int, target_id: int) -> None:
         )
 
 
-async def _link_ids(kind: str, column: str, user_id: int) -> list[int]:
+async def _link_ids(kind: str, column: str, telegram_id: int) -> list[int]:
     assert column in {"source_id", "target_id"}
     async with _connect() as conn:
         cursor = await conn.execute(
             f"SELECT {'target_id' if column == 'source_id' else 'source_id'} "
             f"FROM user_links WHERE kind = ? AND {column} = ? ORDER BY created_at DESC",
-            (kind, user_id),
+            (kind, telegram_id),
         )
         rows = await cursor.fetchall()
     return [int(row[0]) for row in rows]
@@ -238,41 +325,42 @@ async def unlike(source_id: int, target_id: int) -> None:
     await _remove_link(LINK_LIKE, source_id, target_id)
 
 
-async def followers(user_id: int) -> list[int]:
+async def followers(telegram_id: int) -> list[int]:
     """کسانی که این کاربر را دنبال می‌کنند."""
-    return await _link_ids(LINK_FOLLOW, "target_id", user_id)
+    return await _link_ids(LINK_FOLLOW, "target_id", telegram_id)
 
 
-async def following(user_id: int) -> list[int]:
+async def following(telegram_id: int) -> list[int]:
     """کسانی که این کاربر دنبالشان می‌کند."""
-    return await _link_ids(LINK_FOLLOW, "source_id", user_id)
+    return await _link_ids(LINK_FOLLOW, "source_id", telegram_id)
 
 
-async def likers(user_id: int) -> list[int]:
+async def likers(telegram_id: int) -> list[int]:
     """کسانی که این کاربر را لایک کرده‌اند."""
-    return await _link_ids(LINK_LIKE, "target_id", user_id)
+    return await _link_ids(LINK_LIKE, "target_id", telegram_id)
 
 
-async def liked_users(user_id: int) -> list[int]:
+async def liked_users(telegram_id: int) -> list[int]:
     """کسانی که این کاربر لایکشان کرده است."""
-    return await _link_ids(LINK_LIKE, "source_id", user_id)
+    return await _link_ids(LINK_LIKE, "source_id", telegram_id)
 
 
-async def get_names(user_ids: Sequence[int]) -> dict[int, str | None]:
+async def get_names(telegram_ids: Sequence[int]) -> dict[int, str | None]:
     """نام چند کاربر را با یک کوئری برمی‌گرداند."""
-    ids = list(dict.fromkeys(int(user_id) for user_id in user_ids))
+    ids = list(dict.fromkeys(int(telegram_id) for telegram_id in telegram_ids))
     if not ids:
         return {}
     placeholders = ",".join("?" * len(ids))
     async with _connect() as conn:
         cursor = await conn.execute(
-            f"SELECT user_id, name FROM users WHERE user_id IN ({placeholders})", ids
+            f"SELECT telegram_id, name FROM users WHERE telegram_id IN ({placeholders})",
+            ids,
         )
         rows = await cursor.fetchall()
-    return {int(row["user_id"]): row["name"] for row in rows}
+    return {int(row["telegram_id"]): row["name"] for row in rows}
 
 
-async def link_counts(user_id: int) -> dict[str, int]:
+async def link_counts(telegram_id: int) -> dict[str, int]:
     async with _connect() as conn:
         cursor = await conn.execute(
             """
@@ -282,22 +370,26 @@ async def link_counts(user_id: int) -> dict[str, int]:
                 (SELECT COUNT(*) FROM user_links WHERE kind = 'like'   AND target_id = :u) AS likes_received,
                 (SELECT COUNT(*) FROM user_links WHERE kind = 'like'   AND source_id = :u) AS likes_given
             """,
-            {"u": user_id},
+            {"u": telegram_id},
         )
         row = await cursor.fetchone()
-    return dict(row) if row else {"followers": 0, "following": 0, "likes_received": 0, "likes_given": 0}
+    return (
+        dict(row)
+        if row
+        else {"followers": 0, "following": 0, "likes_received": 0, "likes_given": 0}
+    )
 
 
-async def get_profile(user_id: int) -> dict[str, Any] | None:
+async def get_profile(telegram_id: int) -> dict[str, Any] | None:
     """اطلاعات کامل یک کاربر: فیلدهای پروفایل + شمارش‌ها + فهرست شناسه‌ها."""
-    user = await get_user(user_id)
+    user = await get_user(telegram_id)
     if user is None:
         return None
 
     profile: dict[str, Any] = dict(user)
-    profile.update(await link_counts(user_id))
-    profile["follower_ids"] = await followers(user_id)
-    profile["following_ids"] = await following(user_id)
-    profile["liker_ids"] = await likers(user_id)
-    profile["liked_ids"] = await liked_users(user_id)
+    profile.update(await link_counts(telegram_id))
+    profile["follower_ids"] = await followers(telegram_id)
+    profile["following_ids"] = await following(telegram_id)
+    profile["liker_ids"] = await likers(telegram_id)
+    profile["liked_ids"] = await liked_users(telegram_id)
     return profile

@@ -68,7 +68,7 @@ async def handle_share(message: Message) -> None:
     )
 
 
-def settings_text(profile: dict[str, Any]) -> str:
+def profile_text(profile: dict[str, Any], title: str = "⚙️ تنظیمات") -> str:
     """اطلاعات پروفایل به ترتیب خواسته‌شده."""
 
     def value(key: str) -> Any:
@@ -77,7 +77,7 @@ def settings_text(profile: dict[str, Any]) -> str:
 
     status = profile.get("subscription_status")
     return (
-        "⚙️ تنظیمات\n\n"
+        f"{title}\n\n"
         f"👤 نام: {value('name')}\n"
         f"🎂 سن: {value('age')}\n"
         f"🌍 کشور: {value('country')}\n"
@@ -98,7 +98,7 @@ async def handle_settings(message: Message) -> None:
         await message.answer("پروفایلت پیدا نشد. یک‌بار /start را بفرست.")
         return
 
-    text = settings_text(profile)
+    text = profile_text(profile)
     photo = profile.get("profile_photo_id")
     if photo:
         try:
