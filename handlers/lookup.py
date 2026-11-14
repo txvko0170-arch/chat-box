@@ -96,11 +96,14 @@ async def send_profile(
 @router.message(F.text.regexp(PROFILE_ID_PATTERN))
 async def handle_profile_by_id(message: Message) -> None:
     public_id = (message.text or "").strip()[1:]
-    profile = await db.get_user_by_user_id(public_id)
+    found = await db.get_user_by_user_id(public_id)
 
-    if profile is None:
+    if found is None:
         await message.answer(PROFILE_NOT_FOUND_TEXT)
         return
+
+    # شمارش دنبال‌کننده/دنبال‌شده/لایک فقط از get_profile درمی‌آید.
+    profile = await db.get_profile(int(found["telegram_id"])) or found
 
     await send_profile(message, profile, message.from_user.id)
 

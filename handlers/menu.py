@@ -85,7 +85,8 @@ def profile_text(profile: dict[str, Any], title: str = "⚙️ تنظیمات") 
         f"🪙 سکه: {profile.get('coins', 0)}\n"
         f"💎 اشتراک: {SUBSCRIPTION_LABELS.get(status, status or '—')}\n"
         f"👥 دنبال‌کنندگان: {profile.get('followers', 0)}\n"
-        f"➡️ دنبال‌شده‌ها: {profile.get('following', 0)}\n\n"
+        f"➡️ دنبال‌شده‌ها: {profile.get('following', 0)}\n"
+        f"❤️ لایک‌ها: {profile.get('likes_received', 0)}\n\n"
         f"🆔 شناسه: /{profile.get('user_id') or '—'}"
     )
 
