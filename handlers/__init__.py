@@ -3,6 +3,7 @@ from __future__ import annotations
 from aiogram import Router
 
 from handlers.chat import router as chat_router
+from handlers.chat_request import router as chat_request_router
 from handlers.connect import router as connect_router
 from handlers.lookup import router as lookup_router
 from handlers.onboarding import router as onboarding_router
@@ -20,6 +21,7 @@ def setup_routers() -> Router:
         menu_router,
         connect_router,
         chat_router,
+        chat_request_router,
         onboarding_router,
     )
     return root

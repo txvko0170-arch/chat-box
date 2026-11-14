@@ -355,6 +355,41 @@ async def join_search(telegram_id: int, search_filter: str) -> int | None:
         return partner_id
 
 
+async def start_chat(first_id: int, second_id: int) -> bool:
+    """دو کاربر را بدون صف به هم وصل می‌کند.
+
+    اگر یکی از آن‌ها از قبل در چت باشد، هیچ چیزی تغییر نمی‌کند و False.
+    """
+    if first_id == second_id:
+        return False
+
+    async with _connect() as conn:
+        await _insert_user(conn, first_id)
+        await _insert_user(conn, second_id)
+
+        cursor = await conn.execute(
+            "SELECT telegram_id, state FROM users WHERE telegram_id IN (?, ?)",
+            (first_id, second_id),
+        )
+        rows = await cursor.fetchall()
+        if len(rows) != 2:
+            return False
+        if any(row["state"] == STATE_CHATTING for row in rows):
+            return False
+
+        await conn.execute(
+            "UPDATE users SET state = ?, partner_id = ?, search_filter = ?, "
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (STATE_CHATTING, second_id, FILTER_RANDOM, first_id),
+        )
+        await conn.execute(
+            "UPDATE users SET state = ?, partner_id = ?, search_filter = ?, "
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (STATE_CHATTING, first_id, FILTER_RANDOM, second_id),
+        )
+        return True
+
+
 async def end_chat(telegram_id: int) -> int | None:
     """چت را برای هر دو طرف تمام می‌کند و شناسهٔ هم‌صحبت قبلی را برمی‌گرداند."""
     async with _connect() as conn:

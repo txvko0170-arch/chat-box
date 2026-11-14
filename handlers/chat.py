@@ -63,6 +63,10 @@ CHAT_DM_CANCELLED_TEXT = "✉️ ارسال پیام لغو شد؛ چت ادام
 
 CHAT_DM_FAILED_TEXT = "پیامت نرسید؛ احتمالاً طرف مقابل ربات را بسته است."
 
+COMMAND_IN_CHAT_TEXT = (
+    "توی چت دستورات (با /) ارسال نمی‌شوند. برای پیام دادن، متن معمولی بنویس."
+)
+
 
 async def send_chat_keyboard(message: Message) -> None:
     await message.answer(
@@ -89,6 +93,14 @@ class ChatMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         state = profile["state"]
+        if state in (db.STATE_CHATTING, db.STATE_CHAT_DM) and event.text:
+            if event.text.startswith("/"):
+                # دستورات وسط چت نه ارسال می‌شوند و نه اجرا.
+                await event.answer(
+                    COMMAND_IN_CHAT_TEXT, reply_markup=chat_keyboard()
+                )
+                return None
+
         if state == db.STATE_CHAT_DM:
             if event.text in (BTN_CHAT_PROFILE, BTN_END_CHAT):
                 # دکمه‌های همیشگی چت، حالت نوشتن دایرکت را لغو می‌کنند.

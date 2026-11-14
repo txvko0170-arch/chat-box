@@ -206,6 +206,26 @@ CB_CITY_PREFIX = "city:"
 
 CB_USER_ACTION_PREFIX = "user:"
 
+CB_CHAT_REQUEST_PREFIX = "chatreq:"
+CB_CHAT_REQUEST_ACCEPT_PREFIX = "chatyes:"
+CB_CHAT_REQUEST_REJECT_PREFIX = "chatno:"
+
+
+def chat_request_keyboard(sender_id: int) -> InlineKeyboardMarkup:
+    """قبول یا رد درخواست چت یک کاربر."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ قبول", callback_data=f"{CB_CHAT_REQUEST_ACCEPT_PREFIX}{sender_id}"
+                ),
+                InlineKeyboardButton(
+                    text="❌ رد", callback_data=f"{CB_CHAT_REQUEST_REJECT_PREFIX}{sender_id}"
+                ),
+            ]
+        ]
+    )
+
 
 def provinces_keyboard() -> InlineKeyboardMarkup:
     """دکمه‌های شیشه‌ای همهٔ استان‌های ایران (دو ستون)."""
@@ -241,6 +261,12 @@ def profile_actions_keyboard(
     prefix = f"{CB_USER_ACTION_PREFIX}{telegram_id}"
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="💬 درخواست چت",
+                    callback_data=f"{CB_CHAT_REQUEST_PREFIX}{telegram_id}",
+                )
+            ],
             [
                 InlineKeyboardButton(
                     text="✅ آنفالو" if is_following else "➕ فالو",
