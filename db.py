@@ -353,6 +353,26 @@ async def join_search(telegram_id: int, search_filter: str) -> int | None:
         return partner_id
 
 
+async def end_chat(telegram_id: int) -> int | None:
+    """چت را برای هر دو طرف تمام می‌کند و شناسهٔ هم‌صحبت قبلی را برمی‌گرداند."""
+    async with _connect() as conn:
+        user = await _fetch_user(conn, telegram_id)
+        partner_id = int(user["partner_id"]) if user and user["partner_id"] else None
+
+        await conn.execute(
+            "UPDATE users SET state = ?, partner_id = NULL, search_filter = ?, "
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (STATE_IDLE, FILTER_RANDOM, telegram_id),
+        )
+        if partner_id is not None:
+            await conn.execute(
+                "UPDATE users SET state = ?, partner_id = NULL, search_filter = ?, "
+                "updated_at = datetime('now') WHERE telegram_id = ?",
+                (STATE_IDLE, FILTER_RANDOM, partner_id),
+            )
+        return partner_id
+
+
 async def leave_search(telegram_id: int) -> None:
     """خروج از صف جست‌وجو."""
     async with _connect() as conn:

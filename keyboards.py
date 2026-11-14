@@ -34,6 +34,20 @@ BTN_EDIT_PROVINCE = "🗺 تغییر استان"
 BTN_EDIT_CITY = "🏙 تغییر شهر"
 BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
 
+BTN_CHAT_PROFILE = "👤 مشاهده پروفایل"
+BTN_END_CHAT = "🔌 قطع چت"
+
+
+def chat_keyboard() -> ReplyKeyboardMarkup:
+    """کیبورد وقتی کاربر در چت ناشناس است."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=BTN_CHAT_PROFILE), KeyboardButton(text=BTN_END_CHAT)],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder="پیامت را بنویس…",
+    )
+
 
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد اصلی که همیشه پایین صفحه نمایش داده می‌شود."""

@@ -8,8 +8,10 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import CallbackQuery, Message
 
 import db
+from handlers.chat import CHAT_STARTED_TEXT
 from keyboards import (
     BTN_CONNECT,
+    chat_keyboard,
     CB_TARGET_BOY,
     CB_TARGET_FILTERED,
     CB_TARGET_GIRL,
@@ -49,12 +51,6 @@ SEARCHING_TEXTS = {
 
 ALREADY_CHATTING_TEXT = "الان در حال چت هستی. اول آن گفتگو را تمام کن."
 
-MATCHED_TEXT = (
-    "🎉 وصل شدی!\n\n"
-    "{summary}\n\n"
-    "سلام کن و شروع کن. هر پیامی بفرستی برای همین نفر می‌رود."
-)
-
 FILTERED_TEXT = (
     "🔍 جست و جوی فیلتر شده\n\n"
     "این بخش به‌زودی فعال می‌شود."
@@ -84,7 +80,7 @@ async def handle_connect(message: Message) -> None:
 
 async def notify_peer(bot: Any, peer_id: int, text: str) -> None:
     try:
-        await bot.send_message(peer_id, text)
+        await bot.send_message(peer_id, text, reply_markup=chat_keyboard())
     except (TelegramForbiddenError, TelegramBadRequest):
         logger.info("ارسال پیام اتصال به %s ناموفق بود", peer_id)
 
@@ -130,9 +126,12 @@ async def handle_target_choice(callback: CallbackQuery) -> None:
         return
 
     if callback.message:
-        await callback.message.answer(MATCHED_TEXT.format(summary=profile_summary(partner)))
+        await callback.message.answer(
+            CHAT_STARTED_TEXT.format(summary=profile_summary(partner)),
+            reply_markup=chat_keyboard(),
+        )
     await notify_peer(
         callback.bot,
         partner_id,
-        MATCHED_TEXT.format(summary=profile_summary(seeker)),
+        CHAT_STARTED_TEXT.format(summary=profile_summary(seeker)),
     )
