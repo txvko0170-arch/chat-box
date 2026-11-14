@@ -18,9 +18,11 @@ from keyboards import (
     BTN_SETTINGS_FOLLOWING,
     BTN_SETTINGS_LIKES,
     BTN_SHARE,
+    edit_profile_keyboard,
     main_menu_keyboard,
     settings_menu_keyboard,
 )
+from handlers.profile_edit import EDIT_MENU_TEXT
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +39,7 @@ SETTINGS_LISTS = {
     BTN_SETTINGS_LIKES: (BTN_SETTINGS_LIKES, db.likers),
 }
 
-PROFILE_EDIT_TEXT = (
-    "✏️ تغییر پروفایل\n\n"
-    "این بخش به‌زودی فعال می‌شود."
-)
+
 
 HELP_TEXT = (
     "❓ راهنما\n\n"
@@ -135,7 +134,7 @@ async def handle_settings_list(message: Message) -> None:
 
 @router.message(F.text == BTN_SETTINGS_EDIT)
 async def handle_settings_edit(message: Message) -> None:
-    await message.answer(PROFILE_EDIT_TEXT)
+    await message.answer(EDIT_MENU_TEXT, reply_markup=edit_profile_keyboard())
 
 
 @router.message(F.text == BTN_SETTINGS_BACK)

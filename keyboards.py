@@ -28,6 +28,13 @@ BTN_SETTINGS_LIKES = "❤️ لایک‌ها"
 BTN_SETTINGS_EDIT = "✏️ تغییر پروفایل"
 BTN_SETTINGS_BACK = "🔙 بازگشت به منو"
 
+BTN_EDIT_NAME = "✏️ تغییر نام"
+BTN_EDIT_AGE = "🎂 تغییر سن"
+BTN_EDIT_COUNTRY = "🌍 تغییر کشور"
+BTN_EDIT_PROVINCE = "🗺 تغییر استان"
+BTN_EDIT_CITY = "🏙 تغییر شهر"
+BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
+
 
 def main_menu_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد اصلی که همیشه پایین صفحه نمایش داده می‌شود."""
@@ -64,6 +71,20 @@ def settings_menu_keyboard() -> ReplyKeyboardMarkup:
             ],
             [KeyboardButton(text=BTN_SETTINGS_LIKES), KeyboardButton(text=BTN_SETTINGS_EDIT)],
             [KeyboardButton(text=BTN_SETTINGS_BACK)],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder="یک گزینه را انتخاب کنید…",
+    )
+
+
+def edit_profile_keyboard() -> ReplyKeyboardMarkup:
+    """منوی تغییر پروفایل."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=BTN_EDIT_NAME), KeyboardButton(text=BTN_EDIT_AGE)],
+            [KeyboardButton(text=BTN_EDIT_COUNTRY), KeyboardButton(text=BTN_EDIT_PROVINCE)],
+            [KeyboardButton(text=BTN_EDIT_CITY)],
+            [KeyboardButton(text=BTN_EDIT_BACK)],
         ],
         resize_keyboard=True,
         input_field_placeholder="یک گزینه را انتخاب کنید…",
