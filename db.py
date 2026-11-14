@@ -44,6 +44,8 @@ PUBLIC_ID_ALPHABET = string.ascii_letters + string.digits
 
 STATE_IDLE = "idle"
 STATE_SEARCHING = "searching"
+# حالت نوشتن پیام دایرکت در وسط چت؛ چت قطع نمی‌شود.
+STATE_CHAT_DM = "chat-dm"
 STATE_CHATTING = "chatting"
 STATE_ASK_GENDER = "ask-gender"
 STATE_ASK_AGE = "ask-age"

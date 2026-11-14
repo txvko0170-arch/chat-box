@@ -16,7 +16,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 import db
-from handlers.lookup import profile_actions
+from handlers.lookup import DM_RECEIVED_TEMPLATE, profile_actions
 from handlers.menu import profile_text
 from keyboards import (
     BTN_CHAT_PROFILE,
@@ -57,6 +57,12 @@ CHAT_KEPT_TEXT = "چت ادامه دارد ✅"
 
 NO_ACTIVE_CHAT_TEXT = "چت فعالی نداری."
 
+CHAT_DM_SENT_TEXT = "پیام دایرکتت ارسال شد ✅\nچت همان‌جا ادامه دارد."
+
+CHAT_DM_CANCELLED_TEXT = "✉️ ارسال پیام لغو شد؛ چت ادامه دارد ✅"
+
+CHAT_DM_FAILED_TEXT = "پیامت نرسید؛ احتمالاً طرف مقابل ربات را بسته است."
+
 
 async def send_chat_keyboard(message: Message) -> None:
     await message.answer(
@@ -79,7 +85,20 @@ class ChatMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         profile = await db.get_user(user.id)
-        if profile is None or profile["state"] != db.STATE_CHATTING:
+        if profile is None:
+            return await handler(event, data)
+
+        state = profile["state"]
+        if state == db.STATE_CHAT_DM:
+            if event.text in (BTN_CHAT_PROFILE, BTN_END_CHAT):
+                # دکمه‌های همیشگی چت، حالت نوشتن دایرکت را لغو می‌کنند.
+                await db.set_state(user.id, db.STATE_CHATTING)
+                state = db.STATE_CHATTING
+            else:
+                await self._send_chat_dm(event, user.id, profile)
+                return None
+
+        if state != db.STATE_CHATTING:
             return await handler(event, data)
 
         if event.text == BTN_CHAT_PROFILE:
@@ -104,9 +123,7 @@ class ChatMiddleware(BaseMiddleware):
             return
 
         text = profile_text(partner, title="👤 پروفایل هم‌صحبت")
-        keyboard = await profile_actions(
-            event.from_user.id, int(partner_id), with_dm=False
-        )
+        keyboard = await profile_actions(event.from_user.id, int(partner_id))
         photo = partner.get("profile_photo_id")
         if photo:
             try:
@@ -117,6 +134,48 @@ class ChatMiddleware(BaseMiddleware):
             except TelegramBadRequest:
                 logger.info("ارسال عکس پروفایل هم‌صحبت %s ناموفق بود", partner_id)
         await event.answer(text, reply_markup=keyboard)
+
+    async def _send_chat_dm(
+        self, event: Message, telegram_id: int, profile: dict[str, Any]
+    ) -> None:
+        """پیام دایرکت وسط چت؛ حالت و کیبورد چت حفظ می‌شود."""
+        await db.set_state(telegram_id, db.STATE_CHATTING)
+
+        text = (event.text or "").strip()
+        if text in ("❌ لغو", "لغو"):
+            await event.answer(CHAT_DM_CANCELLED_TEXT, reply_markup=chat_keyboard())
+            return
+
+        partner_id = profile["partner_id"]
+        if not partner_id:
+            await event.answer(NO_PARTNER_TEXT, reply_markup=main_menu_keyboard())
+            return
+
+        partner = await db.get_profile(int(partner_id))
+        if partner is None:
+            await event.answer(NO_PARTNER_TEXT, reply_markup=main_menu_keyboard())
+            return
+
+        if await db.is_blocked_either(telegram_id, int(partner_id)):
+            await event.answer(CHAT_DM_FAILED_TEXT, reply_markup=chat_keyboard())
+            return
+
+        try:
+            await event.bot.send_message(
+                int(partner_id),
+                DM_RECEIVED_TEMPLATE.format(
+                    name=profile["name"] or "یک کاربر",
+                    user_id=profile["user_id"],
+                    text=text,
+                ),
+                reply_markup=chat_keyboard(),
+            )
+        except (TelegramForbiddenError, TelegramBadRequest):
+            logger.info("ارسال دایرکت چت از %s ناموفق بود", telegram_id)
+            await event.answer(CHAT_DM_FAILED_TEXT, reply_markup=chat_keyboard())
+            return
+
+        await event.answer(CHAT_DM_SENT_TEXT, reply_markup=chat_keyboard())
 
     async def _relay(self, event: Message, telegram_id: int, profile: dict[str, Any]) -> None:
         partner_id = profile["partner_id"]

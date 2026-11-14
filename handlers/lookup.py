@@ -19,6 +19,7 @@ from handlers.menu import profile_text
 from handlers.profile_edit import MENU_BUTTONS
 from keyboards import (
     CB_USER_ACTION_PREFIX,
+    chat_keyboard,
     main_menu_keyboard,
     profile_actions_keyboard,
 )
@@ -44,6 +45,12 @@ DM_PROMPT = (
 
 DM_CANCELLED_TEXT = "ارسال پیام لغو شد ✅"
 
+CHAT_DM_PROMPT = (
+    "✉️ پیام دایرکت\n\n"
+    "متن پیامت را بنویس تا برای هم‌صحبتت فرستاده شود.\n"
+    "چت قطع نمی‌شود و بعد از ارسال همین‌جا برمی‌گردی."
+)
+
 DM_BLOCKED_TEXT = "امکان ارسال پیام نیست؛ یکی از طرفین دیگری را بلاک کرده است."
 
 DM_SENT_TEXT = "پیامت ارسال شد ✅"
@@ -63,7 +70,7 @@ ACTION_TOASTS = {
 
 
 async def profile_actions(
-    viewer_id: int, target_id: int, with_dm: bool = True
+    viewer_id: int, target_id: int
 ) -> InlineKeyboardMarkup | None:
     """دکمه‌های تعامل؛ برای پروفایل خود کاربر چیزی برنمی‌گرداند."""
     if viewer_id == target_id:
@@ -73,7 +80,6 @@ async def profile_actions(
         await db.is_following(viewer_id, target_id),
         await db.is_liking(viewer_id, target_id),
         await db.is_blocked(viewer_id, target_id),
-        with_dm=with_dm,
     )
 
 
@@ -136,6 +142,21 @@ async def handle_user_action(callback: CallbackQuery) -> None:
         if await db.is_blocked_either(viewer_id, target_id):
             await callback.answer(DM_BLOCKED_TEXT, show_alert=True)
             return
+
+        # وسط چت نباید حالت عادی دایرکت را بگیریم، وگرنه چت قطع می‌شود.
+        viewer = await db.get_user(viewer_id)
+        if viewer and viewer["state"] in (
+            db.STATE_CHATTING,
+            db.STATE_CHAT_DM,
+        ):
+            await db.set_state(viewer_id, db.STATE_CHAT_DM)
+            await callback.answer()
+            if callback.message:
+                await callback.message.answer(
+                    CHAT_DM_PROMPT, reply_markup=chat_keyboard()
+                )
+            return
+
         await db.set_state(viewer_id, f"{db.STATE_DM_PREFIX}{target_id}")
         await callback.answer()
         if callback.message:

@@ -235,23 +235,10 @@ def cities_keyboard(province: str) -> InlineKeyboardMarkup | None:
 
 
 def profile_actions_keyboard(
-    telegram_id: int,
-    is_following: bool,
-    is_liking: bool,
-    is_blocked: bool,
-    with_dm: bool = True,
+    telegram_id: int, is_following: bool, is_liking: bool, is_blocked: bool
 ) -> InlineKeyboardMarkup:
-    """دکمه‌های تعامل با پروفایل یک کاربر دیگر.
-
-    وسط چت `with_dm=False` است چون رفتن به حالت پیام دایرکت چت را قطع می‌کند.
-    """
+    """دکمه‌های تعامل با پروفایل یک کاربر دیگر."""
     prefix = f"{CB_USER_ACTION_PREFIX}{telegram_id}"
-    block_button = InlineKeyboardButton(
-        text="✅ آنبلاک" if is_blocked else "🚫 بلاک",
-        callback_data=f"{prefix}:unblock" if is_blocked else f"{prefix}:block",
-    )
-    dm_button = InlineKeyboardButton(text="✉️ پیام دایرکت", callback_data=f"{prefix}:dm")
-
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -264,7 +251,13 @@ def profile_actions_keyboard(
                     callback_data=f"{prefix}:unlike" if is_liking else f"{prefix}:like",
                 ),
             ],
-            [dm_button, block_button] if with_dm else [block_button],
+            [
+                InlineKeyboardButton(text="✉️ پیام دایرکت", callback_data=f"{prefix}:dm"),
+                InlineKeyboardButton(
+                    text="✅ آنبلاک" if is_blocked else "🚫 بلاک",
+                    callback_data=f"{prefix}:unblock" if is_blocked else f"{prefix}:block",
+                ),
+            ],
         ]
     )
 
