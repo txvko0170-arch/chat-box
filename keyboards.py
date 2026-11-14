@@ -40,6 +40,9 @@ BTN_END_CHAT = "🔌 قطع چت"
 CB_CHAT_END_CONFIRM = "chat:end"
 CB_CHAT_END_CANCEL = "chat:stay"
 
+CB_SEARCH_CANCEL = "search:cancel"
+CB_SEARCH_RETRY = "search:retry"
+
 
 def chat_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد وقتی کاربر در چت ناشناس است."""
@@ -49,6 +52,29 @@ def chat_keyboard() -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder="پیامت را بنویس…",
+    )
+
+
+def searching_keyboard() -> InlineKeyboardMarkup:
+    """دکمهٔ لغو جست‌وجو وقتی کاربر در صف است."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="❌ لغو جست و جو", callback_data=CB_SEARCH_CANCEL)]
+        ]
+    )
+
+
+def search_timeout_keyboard(filter_label: str) -> InlineKeyboardMarkup:
+    """جست‌وجوی دوباره با همان فیلتری که قبلاً انتخاب شده بود."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"🔁 جست و جوی دوباره ({filter_label})",
+                    callback_data=CB_SEARCH_RETRY,
+                )
+            ]
+        ]
     )
 
 

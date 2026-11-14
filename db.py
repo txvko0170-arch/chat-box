@@ -373,14 +373,25 @@ async def end_chat(telegram_id: int) -> int | None:
         return partner_id
 
 
-async def leave_search(telegram_id: int) -> None:
-    """خروج از صف جست‌وجو."""
+async def leave_search(telegram_id: int, keep_filter: bool = False) -> None:
+    """خروج از صف جست‌وجو.
+
+    با `keep_filter=True` فیلتر آخر حفظ می‌شود تا دکمهٔ «جست و جوی دوباره» همان
+    نوع جست‌وجو را تکرار کند.
+    """
     async with _connect() as conn:
         await conn.execute(
             "UPDATE users SET state = CASE WHEN state = ? THEN ? ELSE state END, "
-            "search_filter = ?, updated_at = datetime('now') "
+            "search_filter = CASE WHEN ? THEN search_filter ELSE ? END, "
+            "updated_at = datetime('now') "
             "WHERE telegram_id = ?",
-            (STATE_SEARCHING, STATE_IDLE, FILTER_RANDOM, telegram_id),
+            (
+                STATE_SEARCHING,
+                STATE_IDLE,
+                1 if keep_filter else 0,
+                FILTER_RANDOM,
+                telegram_id,
+            ),
         )
 
 
