@@ -36,8 +36,11 @@ from keyboards import (
     BTN_SETTINGS_FOLLOWING,
     BTN_SETTINGS_LIKES,
     BTN_SHARE,
+    CB_CITY_PREFIX,
     CB_PROVINCE_PREFIX,
+    IRAN_CITIES,
     IRAN_PROVINCES,
+    cities_keyboard,
     edit_profile_keyboard,
     provinces_keyboard,
     settings_menu_keyboard,
@@ -61,6 +64,19 @@ PROVINCE_TEXT_ONLY = (
 
 PROVINCE_STALE_CALLBACK = "برای عوض کردن استان از منوی «✏️ تغییر پروفایل» استفاده کن."
 
+CITY_PROMPT = "حالا شهرت را از دکمه‌های زیر انتخاب کن 👇"
+
+CITY_TEXT_ONLY = (
+    "برای شهر فقط از دکمه‌های زیر انتخاب کن 👇\n"
+    "وارد کردن دستی شهر مجاز نیست."
+)
+
+CITY_STALE_CALLBACK = "برای عوض کردن شهر از منوی «✏️ تغییر پروفایل» استفاده کن."
+
+NO_PROVINCE_TEXT = (
+    "اول استان را انتخاب کن تا شهرهای همان استان را ببینی 👇"
+)
+
 PLACE_INVALID_TEXT = (
     "مقداری که ارسال کرده قابل قبول نیست ❌\n"
     f"بین {MIN_PLACE_LENGTH} تا {MAX_PLACE_LENGTH} حرف بنویس و با / شروع نکن."
@@ -83,7 +99,7 @@ EDIT_OPTIONS: dict[str, tuple[str, str, str, str]] = {
         f"سن جدیدت را بنویس 🎂\nیک عدد بین {MIN_AGE} تا {MAX_AGE}",
     ),
     BTN_EDIT_PROVINCE: (db.STATE_EDIT_PROVINCE, "province", "استان", PROVINCE_PROMPT),
-    BTN_EDIT_CITY: (db.STATE_EDIT_CITY, "city", "شهر", "شهر را بنویس 🏙"),
+    BTN_EDIT_CITY: (db.STATE_EDIT_CITY, "city", "شهر", CITY_PROMPT),
 }
 
 # همهٔ دکمه‌های منوها؛ اگر کاربر وسط تایپ یکی را بزند، تغییر لغو می‌شود.
@@ -152,6 +168,16 @@ async def handle_edit_choice(message: Message) -> None:
         await message.answer(prompt, reply_markup=provinces_keyboard())
         return
 
+    if state == db.STATE_EDIT_CITY:
+        user = await db.get_user(message.from_user.id)
+        keyboard = cities_keyboard(user["province"]) if user and user["province"] else None
+        if keyboard is None:
+            await db.set_state(message.from_user.id, db.STATE_EDIT_PROVINCE)
+            await message.answer(NO_PROVINCE_TEXT, reply_markup=provinces_keyboard())
+            return
+        await message.answer(prompt, reply_markup=keyboard)
+        return
+
     await message.answer(prompt)
 
 
@@ -177,9 +203,18 @@ async def handle_edit_value(message: Message) -> None:
     if user is None:
         return
 
-    # استان فقط با دکمه‌های شیشه‌ای انتخاب می‌شود.
+    # استان و شهر فقط با دکمه‌های شیشه‌ای انتخاب می‌شوند.
     if user["state"] == db.STATE_EDIT_PROVINCE:
         await message.answer(PROVINCE_TEXT_ONLY, reply_markup=provinces_keyboard())
+        return
+
+    if user["state"] == db.STATE_EDIT_CITY:
+        keyboard = cities_keyboard(user["province"]) if user["province"] else None
+        if keyboard is None:
+            await db.set_state(message.from_user.id, db.STATE_EDIT_PROVINCE)
+            await message.answer(NO_PROVINCE_TEXT, reply_markup=provinces_keyboard())
+            return
+        await message.answer(CITY_TEXT_ONLY, reply_markup=keyboard)
         return
 
     field, label = STATE_TO_FIELD[user["state"]]
@@ -216,12 +251,60 @@ async def handle_province_choice(callback: CallbackQuery) -> None:
         return
 
     await db.update_user(callback.from_user.id, province=province)
-    await db.set_state(callback.from_user.id, db.STATE_IDLE)
     logger.info("استان کاربر %s به %s تغییر کرد", callback.from_user.id, province)
 
     await callback.answer("ثبت شد ✅")
     if callback.message:
         await callback.message.edit_text(f"✅ استان تغییر کرد: <b>{province}</b>")
+        await ask_city(callback.message, callback.from_user.id, province)
+
+
+async def ask_city(message: Message, telegram_id: int, province: str) -> None:
+    """بعد از انتخاب استان، شهرهای همان استان را نشان می‌دهد."""
+    keyboard = cities_keyboard(province)
+    if keyboard is None:
+        await db.set_state(telegram_id, db.STATE_IDLE)
+        await message.answer(
+            "از منوی زیر ادامه بده 👇", reply_markup=edit_profile_keyboard()
+        )
+        return
+
+    await db.set_state(telegram_id, db.STATE_EDIT_CITY)
+    await message.answer(CITY_PROMPT, reply_markup=keyboard)
+
+
+@router.callback_query(F.data.startswith(CB_CITY_PREFIX))
+async def handle_city_choice(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        await callback.answer()
+        return
+
+    user = await db.get_user(callback.from_user.id)
+    if user is None or user["state"] != db.STATE_EDIT_CITY:
+        await callback.answer(CITY_STALE_CALLBACK, show_alert=True)
+        return
+
+    try:
+        province_index, city_index = (
+            int(part) for part in callback.data.removeprefix(CB_CITY_PREFIX).split(":")
+        )
+        province = IRAN_PROVINCES[province_index]
+        city = IRAN_CITIES[province][city_index]
+    except (ValueError, IndexError):
+        await callback.answer("این شهر معتبر نیست.", show_alert=True)
+        return
+
+    if province != user["province"]:
+        await callback.answer(CITY_STALE_CALLBACK, show_alert=True)
+        return
+
+    await db.update_user(callback.from_user.id, city=city)
+    await db.set_state(callback.from_user.id, db.STATE_IDLE)
+    logger.info("شهر کاربر %s به %s تغییر کرد", callback.from_user.id, city)
+
+    await callback.answer("ثبت شد ✅")
+    if callback.message:
+        await callback.message.edit_text(f"✅ شهر تغییر کرد: <b>{city}</b>")
         await callback.message.answer(
             "از منوی زیر ادامه بده 👇", reply_markup=edit_profile_keyboard()
         )
