@@ -14,6 +14,7 @@ from keyboards import (
     BTN_SETTINGS,
     BTN_SETTINGS_BACK,
     BTN_SETTINGS_EDIT,
+    BTN_EDIT_BACK,
     BTN_SETTINGS_FOLLOWERS,
     BTN_SETTINGS_FOLLOWING,
     BTN_SETTINGS_LIKES,
@@ -135,6 +136,12 @@ async def handle_settings_list(message: Message) -> None:
 @router.message(F.text == BTN_SETTINGS_EDIT)
 async def handle_settings_edit(message: Message) -> None:
     await message.answer(EDIT_MENU_TEXT, reply_markup=edit_profile_keyboard())
+
+
+@router.message(F.text == BTN_EDIT_BACK)
+async def handle_edit_back(message: Message) -> None:
+    """بازگشت از منوی تغییر پروفایل به کارت تنظیمات."""
+    await handle_settings(message)
 
 
 @router.message(F.text == BTN_SETTINGS_BACK)
