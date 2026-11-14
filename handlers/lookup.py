@@ -63,7 +63,7 @@ ACTION_TOASTS = {
 
 
 async def profile_actions(
-    viewer_id: int, target_id: int
+    viewer_id: int, target_id: int, with_dm: bool = True
 ) -> InlineKeyboardMarkup | None:
     """دکمه‌های تعامل؛ برای پروفایل خود کاربر چیزی برنمی‌گرداند."""
     if viewer_id == target_id:
@@ -73,6 +73,7 @@ async def profile_actions(
         await db.is_following(viewer_id, target_id),
         await db.is_liking(viewer_id, target_id),
         await db.is_blocked(viewer_id, target_id),
+        with_dm=with_dm,
     )
 
 

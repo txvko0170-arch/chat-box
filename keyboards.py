@@ -37,6 +37,9 @@ BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
 BTN_CHAT_PROFILE = "👤 مشاهده پروفایل"
 BTN_END_CHAT = "🔌 قطع چت"
 
+CB_CHAT_END_CONFIRM = "chat:end"
+CB_CHAT_END_CANCEL = "chat:stay"
+
 
 def chat_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد وقتی کاربر در چت ناشناس است."""
@@ -46,6 +49,18 @@ def chat_keyboard() -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder="پیامت را بنویس…",
+    )
+
+
+def end_chat_confirm_keyboard() -> InlineKeyboardMarkup:
+    """تأیید قطع چت."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ بله، قطع کن", callback_data=CB_CHAT_END_CONFIRM),
+                InlineKeyboardButton(text="❌ نه، ادامه بدهم", callback_data=CB_CHAT_END_CANCEL),
+            ]
+        ]
     )
 
 
@@ -194,10 +209,23 @@ def cities_keyboard(province: str) -> InlineKeyboardMarkup | None:
 
 
 def profile_actions_keyboard(
-    telegram_id: int, is_following: bool, is_liking: bool, is_blocked: bool
+    telegram_id: int,
+    is_following: bool,
+    is_liking: bool,
+    is_blocked: bool,
+    with_dm: bool = True,
 ) -> InlineKeyboardMarkup:
-    """دکمه‌های تعامل با پروفایل یک کاربر دیگر."""
+    """دکمه‌های تعامل با پروفایل یک کاربر دیگر.
+
+    وسط چت `with_dm=False` است چون رفتن به حالت پیام دایرکت چت را قطع می‌کند.
+    """
     prefix = f"{CB_USER_ACTION_PREFIX}{telegram_id}"
+    block_button = InlineKeyboardButton(
+        text="✅ آنبلاک" if is_blocked else "🚫 بلاک",
+        callback_data=f"{prefix}:unblock" if is_blocked else f"{prefix}:block",
+    )
+    dm_button = InlineKeyboardButton(text="✉️ پیام دایرکت", callback_data=f"{prefix}:dm")
+
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -210,13 +238,7 @@ def profile_actions_keyboard(
                     callback_data=f"{prefix}:unlike" if is_liking else f"{prefix}:like",
                 ),
             ],
-            [
-                InlineKeyboardButton(text="✉️ پیام دایرکت", callback_data=f"{prefix}:dm"),
-                InlineKeyboardButton(
-                    text="✅ آنبلاک" if is_blocked else "🚫 بلاک",
-                    callback_data=f"{prefix}:unblock" if is_blocked else f"{prefix}:block",
-                ),
-            ],
+            [dm_button, block_button] if with_dm else [block_button],
         ]
     )
 
