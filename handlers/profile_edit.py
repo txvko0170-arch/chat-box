@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 from aiogram import F, Router
 from aiogram.filters import Filter
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 import db
 from handlers.onboarding import (
@@ -36,7 +36,10 @@ from keyboards import (
     BTN_SETTINGS_FOLLOWING,
     BTN_SETTINGS_LIKES,
     BTN_SHARE,
+    CB_PROVINCE_PREFIX,
+    IRAN_PROVINCES,
     edit_profile_keyboard,
+    provinces_keyboard,
     settings_menu_keyboard,
 )
 
@@ -48,6 +51,15 @@ MIN_PLACE_LENGTH = 2
 MAX_PLACE_LENGTH = 30
 
 EDIT_MENU_TEXT = "✏️ تغییر پروفایل\n\nکدام مورد را می‌خواهی عوض کنی؟"
+
+PROVINCE_PROMPT = "استانت را از دکمه‌های زیر انتخاب کن 👇"
+
+PROVINCE_TEXT_ONLY = (
+    "برای استان فقط از دکمه‌های زیر انتخاب کن 👇\n"
+    "وارد کردن دستی استان مجاز نیست."
+)
+
+PROVINCE_STALE_CALLBACK = "برای عوض کردن استان از منوی «✏️ تغییر پروفایل» استفاده کن."
 
 PLACE_INVALID_TEXT = (
     "مقداری که ارسال کرده قابل قبول نیست ❌\n"
@@ -70,7 +82,7 @@ EDIT_OPTIONS: dict[str, tuple[str, str, str, str]] = {
         "سن",
         f"سن جدیدت را بنویس 🎂\nیک عدد بین {MIN_AGE} تا {MAX_AGE}",
     ),
-    BTN_EDIT_PROVINCE: (db.STATE_EDIT_PROVINCE, "province", "استان", "استان را بنویس 🗺"),
+    BTN_EDIT_PROVINCE: (db.STATE_EDIT_PROVINCE, "province", "استان", PROVINCE_PROMPT),
     BTN_EDIT_CITY: (db.STATE_EDIT_CITY, "city", "شهر", "شهر را بنویس 🏙"),
 }
 
@@ -110,7 +122,6 @@ def _validate_place(value: str) -> tuple[Any, str | None]:
 VALIDATORS: dict[str, Callable[[str], tuple[Any, str | None]]] = {
     "name": _validate_name,
     "age": _validate_age,
-    "province": _validate_place,
     "city": _validate_place,
 }
 
@@ -136,6 +147,11 @@ async def handle_edit_choice(message: Message) -> None:
     state, _, _, prompt = EDIT_OPTIONS[message.text]
     await db.get_or_create_user(message.from_user.id)
     await db.set_state(message.from_user.id, state)
+
+    if state == db.STATE_EDIT_PROVINCE:
+        await message.answer(prompt, reply_markup=provinces_keyboard())
+        return
+
     await message.answer(prompt)
 
 
@@ -161,6 +177,11 @@ async def handle_edit_value(message: Message) -> None:
     if user is None:
         return
 
+    # استان فقط با دکمه‌های شیشه‌ای انتخاب می‌شود.
+    if user["state"] == db.STATE_EDIT_PROVINCE:
+        await message.answer(PROVINCE_TEXT_ONLY, reply_markup=provinces_keyboard())
+        return
+
     field, label = STATE_TO_FIELD[user["state"]]
     value, error = VALIDATORS[field](text)
 
@@ -175,3 +196,32 @@ async def handle_edit_value(message: Message) -> None:
         f"✅ {label} تغییر کرد: <b>{value}</b>",
         reply_markup=edit_profile_keyboard(),
     )
+
+
+@router.callback_query(F.data.startswith(CB_PROVINCE_PREFIX))
+async def handle_province_choice(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        await callback.answer()
+        return
+
+    user = await db.get_user(callback.from_user.id)
+    if user is None or user["state"] != db.STATE_EDIT_PROVINCE:
+        await callback.answer(PROVINCE_STALE_CALLBACK, show_alert=True)
+        return
+
+    try:
+        province = IRAN_PROVINCES[int(callback.data.removeprefix(CB_PROVINCE_PREFIX))]
+    except (ValueError, IndexError):
+        await callback.answer("این استان معتبر نیست.", show_alert=True)
+        return
+
+    await db.update_user(callback.from_user.id, province=province)
+    await db.set_state(callback.from_user.id, db.STATE_IDLE)
+    logger.info("استان کاربر %s به %s تغییر کرد", callback.from_user.id, province)
+
+    await callback.answer("ثبت شد ✅")
+    if callback.message:
+        await callback.message.edit_text(f"✅ استان تغییر کرد: <b>{province}</b>")
+        await callback.message.answer(
+            "از منوی زیر ادامه بده 👇", reply_markup=edit_profile_keyboard()
+        )
