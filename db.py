@@ -53,6 +53,14 @@ STATE_EDIT_AGE = "edit-age"
 STATE_EDIT_PROVINCE = "edit-province"
 STATE_EDIT_CITY = "edit-city"
 
+# فیلتر جست‌وجو که کاربر با آن در صف نشسته است.
+FILTER_RANDOM = "random"
+FILTER_GIRL = "girl"
+FILTER_BOY = "boy"
+FILTER_CUSTOM = "filtered"
+
+FILTER_GENDERS = {FILTER_GIRL: "female", FILTER_BOY: "male"}
+
 # state ارسال پیام دایرکت به شکل dm:<telegram_id> ذخیره می‌شود.
 STATE_DM_PREFIX = "dm:"
 
@@ -81,6 +89,8 @@ CREATE TABLE IF NOT EXISTS users (
     coins               INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0),
     subscription_status TEXT NOT NULL DEFAULT 'free',
     profile_photo_id    TEXT,
+    partner_id          INTEGER,
+    search_filter       TEXT NOT NULL DEFAULT 'random',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -175,6 +185,14 @@ async def _migrate(conn: aiosqlite.Connection) -> None:
         cursor = await conn.execute("PRAGMA table_info(users)")
         columns = {row["name"] for row in await cursor.fetchall()}
 
+    if "partner_id" not in columns:
+        await conn.execute("ALTER TABLE users ADD COLUMN partner_id INTEGER")
+
+    if "search_filter" not in columns:
+        await conn.execute(
+            "ALTER TABLE users ADD COLUMN search_filter TEXT NOT NULL DEFAULT 'random'"
+        )
+
     if "registration" not in columns:
         await conn.execute(
             "ALTER TABLE users ADD COLUMN registration INTEGER NOT NULL DEFAULT 0"
@@ -267,6 +285,83 @@ async def update_user(telegram_id: int, **fields: Any) -> dict[str, Any] | None:
 
 async def set_state(telegram_id: int, state: str) -> None:
     await update_user(telegram_id, state=state)
+
+
+async def join_search(telegram_id: int, search_filter: str) -> int | None:
+    """
+    کاربر را در صف جست‌وجو می‌گذارد و اگر کسی مناسب بود، همان لحظه جفتشان می‌کند.
+
+    شناسهٔ تلگرام هم‌صحبتی که پیدا شد برمی‌گردد؛ اگر کسی نبود None.
+    """
+    wanted_gender = FILTER_GENDERS.get(search_filter)
+    async with _connect() as conn:
+        await _insert_user(conn, telegram_id)
+        await conn.execute(
+            "UPDATE users SET state = ?, search_filter = ?, partner_id = NULL, "
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (STATE_SEARCHING, search_filter, telegram_id),
+        )
+
+        seeker = await _fetch_user(conn, telegram_id)
+        seeker_gender = seeker["gender"] if seeker else None
+
+        # فقط کسانی که در صف هستند، جنسیتشان با فیلتر جوینده می‌خواند و
+        # فیلتر خودشان هم با جوینده سازگار است.
+        query = (
+            "SELECT telegram_id FROM users "
+            "WHERE state = ? AND telegram_id <> ? AND partner_id IS NULL "
+            "AND (? = 0 OR gender = ?) "
+            "AND (search_filter = ? "
+            "     OR (search_filter = ? AND ? = 'female') "
+            "     OR (search_filter = ? AND ? = 'male')) "
+            "ORDER BY RANDOM() LIMIT 1"
+        )
+        cursor = await conn.execute(
+            query,
+            (
+                STATE_SEARCHING,
+                telegram_id,
+                1 if wanted_gender else 0,
+                wanted_gender,
+                FILTER_RANDOM,
+                FILTER_GIRL,
+                seeker_gender,
+                FILTER_BOY,
+                seeker_gender,
+            ),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+
+        partner_id = int(row["telegram_id"])
+        # گرفتن قطعی هم‌صحبت؛ اگر همان لحظه کس دیگری او را برداشت، ادامه نمی‌دهیم.
+        cursor = await conn.execute(
+            "UPDATE users SET state = ?, partner_id = ?, search_filter = ?, "
+            "updated_at = datetime('now') "
+            "WHERE telegram_id = ? AND state = ? AND partner_id IS NULL",
+            (STATE_CHATTING, telegram_id, FILTER_RANDOM, partner_id, STATE_SEARCHING),
+        )
+        if cursor.rowcount != 1:
+            return None
+
+        await conn.execute(
+            "UPDATE users SET state = ?, partner_id = ?, search_filter = ?, "
+            "updated_at = datetime('now') WHERE telegram_id = ?",
+            (STATE_CHATTING, partner_id, FILTER_RANDOM, telegram_id),
+        )
+        return partner_id
+
+
+async def leave_search(telegram_id: int) -> None:
+    """خروج از صف جست‌وجو."""
+    async with _connect() as conn:
+        await conn.execute(
+            "UPDATE users SET state = CASE WHEN state = ? THEN ? ELSE state END, "
+            "search_filter = ?, updated_at = datetime('now') "
+            "WHERE telegram_id = ?",
+            (STATE_SEARCHING, STATE_IDLE, FILTER_RANDOM, telegram_id),
+        )
 
 
 async def set_name(telegram_id: int, name: str) -> dict[str, Any] | None:
