@@ -53,6 +53,9 @@ STATE_EDIT_AGE = "edit-age"
 STATE_EDIT_PROVINCE = "edit-province"
 STATE_EDIT_CITY = "edit-city"
 
+# state ارسال پیام دایرکت به شکل dm:<telegram_id> ذخیره می‌شود.
+STATE_DM_PREFIX = "dm:"
+
 SUBSCRIPTION_FREE = "free"
 SUBSCRIPTION_PREMIUM = "premium"
 
@@ -89,6 +92,14 @@ CREATE TABLE IF NOT EXISTS user_links (
 );
 
 CREATE INDEX IF NOT EXISTS idx_user_links_target ON user_links (kind, target_id);
+
+CREATE TABLE IF NOT EXISTS user_blocks (
+    blocker_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (blocker_id, blocked_id),
+    CHECK (blocker_id <> blocked_id)
+);
 """
 
 
@@ -348,6 +359,69 @@ async def likers(telegram_id: int) -> list[int]:
 async def liked_users(telegram_id: int) -> list[int]:
     """کسانی که این کاربر لایکشان کرده است."""
     return await _link_ids(LINK_LIKE, "source_id", telegram_id)
+
+
+async def _has_link(kind: str, source_id: int, target_id: int) -> bool:
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT 1 FROM user_links WHERE kind = ? AND source_id = ? AND target_id = ?",
+            (kind, source_id, target_id),
+        )
+        return await cursor.fetchone() is not None
+
+
+async def is_following(source_id: int, target_id: int) -> bool:
+    return await _has_link(LINK_FOLLOW, source_id, target_id)
+
+
+async def is_liking(source_id: int, target_id: int) -> bool:
+    return await _has_link(LINK_LIKE, source_id, target_id)
+
+
+async def block(blocker_id: int, blocked_id: int) -> None:
+    """بلاک کردن یک کاربر؛ بلاک هر طرف برای هر دو طرف معنا دارد."""
+    if blocker_id == blocked_id:
+        raise ValueError("کاربر نمی‌تواند خودش را بلاک کند.")
+    async with _connect() as conn:
+        await _insert_user(conn, blocker_id)
+        await _insert_user(conn, blocked_id)
+        await conn.execute(
+            "INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)",
+            (blocker_id, blocked_id),
+        )
+
+
+async def unblock(blocker_id: int, blocked_id: int) -> None:
+    async with _connect() as conn:
+        await conn.execute(
+            "DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?",
+            (blocker_id, blocked_id),
+        )
+
+
+async def blocked_users(blocker_id: int) -> list[int]:
+    """کسانی که این کاربر بلاک کرده است."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT blocked_id FROM user_blocks WHERE blocker_id = ? ORDER BY created_at DESC",
+            (blocker_id,),
+        )
+        rows = await cursor.fetchall()
+    return [int(row[0]) for row in rows]
+
+
+async def is_blocked(blocker_id: int, blocked_id: int) -> bool:
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?",
+            (blocker_id, blocked_id),
+        )
+        return await cursor.fetchone() is not None
+
+
+async def is_blocked_either(first_id: int, second_id: int) -> bool:
+    """آیا یکی از دو طرف دیگری را بلاک کرده است؟"""
+    return await is_blocked(first_id, second_id) or await is_blocked(second_id, first_id)
 
 
 async def get_names(telegram_ids: Sequence[int]) -> dict[int, str | None]:

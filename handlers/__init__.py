@@ -15,9 +15,9 @@ def setup_routers() -> Router:
     root.include_routers(
         start_router,
         profile_edit_router,
+        lookup_router,
         menu_router,
         connect_router,
         onboarding_router,
-        lookup_router,
     )
     return root

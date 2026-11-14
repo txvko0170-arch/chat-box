@@ -149,6 +149,8 @@ IRAN_CITIES: dict[str, list[str]] = {
 CB_PROVINCE_PREFIX = "province:"
 CB_CITY_PREFIX = "city:"
 
+CB_USER_ACTION_PREFIX = "user:"
+
 
 def provinces_keyboard() -> InlineKeyboardMarkup:
     """دکمه‌های شیشه‌ای همهٔ استان‌های ایران (دو ستون)."""
@@ -175,6 +177,34 @@ def cities_keyboard(province: str) -> InlineKeyboardMarkup | None:
     ]
     rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def profile_actions_keyboard(
+    telegram_id: int, is_following: bool, is_liking: bool, is_blocked: bool
+) -> InlineKeyboardMarkup:
+    """دکمه‌های تعامل با پروفایل یک کاربر دیگر."""
+    prefix = f"{CB_USER_ACTION_PREFIX}{telegram_id}"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ آنفالو" if is_following else "➕ فالو",
+                    callback_data=f"{prefix}:unfollow" if is_following else f"{prefix}:follow",
+                ),
+                InlineKeyboardButton(
+                    text="💔 آنلایک" if is_liking else "❤️ لایک",
+                    callback_data=f"{prefix}:unlike" if is_liking else f"{prefix}:like",
+                ),
+            ],
+            [
+                InlineKeyboardButton(text="✉️ پیام دایرکت", callback_data=f"{prefix}:dm"),
+                InlineKeyboardButton(
+                    text="✅ آنبلاک" if is_blocked else "🚫 بلاک",
+                    callback_data=f"{prefix}:unblock" if is_blocked else f"{prefix}:block",
+                ),
+            ],
+        ]
+    )
 
 
 def edit_profile_keyboard() -> ReplyKeyboardMarkup:
