@@ -80,7 +80,6 @@ def profile_text(profile: dict[str, Any], title: str = "⚙️ تنظیمات") 
         f"{title}\n\n"
         f"👤 نام: {value('name')}\n"
         f"🎂 سن: {value('age')}\n"
-        f"🌍 کشور: {value('country')}\n"
         f"🗺 استان: {value('province')}\n"
         f"🏙 شهر: {value('city')}\n"
         f"🪙 سکه: {profile.get('coins', 0)}\n"

@@ -1,4 +1,4 @@
-"""تغییر پروفایل: نام، سن، کشور، استان و شهر.
+"""تغییر پروفایل: نام، سن، استان و شهر.
 
 با زدن «✏️ تغییر پروفایل» در تنظیمات یک منوی دیگر باز می‌شود. انتخاب هر مورد
 یک `state` مخصوص خودش را در دیتابیس می‌گذارد (`edit-name`، `edit-age`، …) و
@@ -28,7 +28,6 @@ from keyboards import (
     BTN_EDIT_AGE,
     BTN_EDIT_BACK,
     BTN_EDIT_CITY,
-    BTN_EDIT_COUNTRY,
     BTN_EDIT_NAME,
     BTN_EDIT_PROVINCE,
     BTN_HELP,
@@ -71,7 +70,6 @@ EDIT_OPTIONS: dict[str, tuple[str, str, str, str]] = {
         "سن",
         f"سن جدیدت را بنویس 🎂\nیک عدد بین {MIN_AGE} تا {MAX_AGE}",
     ),
-    BTN_EDIT_COUNTRY: (db.STATE_EDIT_COUNTRY, "country", "کشور", "کشور را بنویس 🌍"),
     BTN_EDIT_PROVINCE: (db.STATE_EDIT_PROVINCE, "province", "استان", "استان را بنویس 🗺"),
     BTN_EDIT_CITY: (db.STATE_EDIT_CITY, "city", "شهر", "شهر را بنویس 🏙"),
 }
@@ -112,7 +110,6 @@ def _validate_place(value: str) -> tuple[Any, str | None]:
 VALIDATORS: dict[str, Callable[[str], tuple[Any, str | None]]] = {
     "name": _validate_name,
     "age": _validate_age,
-    "country": _validate_place,
     "province": _validate_place,
     "city": _validate_place,
 }

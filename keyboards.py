@@ -30,7 +30,6 @@ BTN_SETTINGS_BACK = "🔙 بازگشت به منو"
 
 BTN_EDIT_NAME = "✏️ تغییر نام"
 BTN_EDIT_AGE = "🎂 تغییر سن"
-BTN_EDIT_COUNTRY = "🌍 تغییر کشور"
 BTN_EDIT_PROVINCE = "🗺 تغییر استان"
 BTN_EDIT_CITY = "🏙 تغییر شهر"
 BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
@@ -82,8 +81,7 @@ def edit_profile_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=BTN_EDIT_NAME), KeyboardButton(text=BTN_EDIT_AGE)],
-            [KeyboardButton(text=BTN_EDIT_COUNTRY), KeyboardButton(text=BTN_EDIT_PROVINCE)],
-            [KeyboardButton(text=BTN_EDIT_CITY)],
+            [KeyboardButton(text=BTN_EDIT_PROVINCE), KeyboardButton(text=BTN_EDIT_CITY)],
             [KeyboardButton(text=BTN_EDIT_BACK)],
         ],
         resize_keyboard=True,

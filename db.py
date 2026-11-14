@@ -31,7 +31,6 @@ USER_FIELDS = {
     "registration",
     "gender",
     "age",
-    "country",
     "province",
     "city",
     "state",
@@ -51,7 +50,6 @@ STATE_ASK_AGE = "ask-age"
 STATE_ASK_NAME = "ask-name"
 STATE_EDIT_NAME = "edit-name"
 STATE_EDIT_AGE = "edit-age"
-STATE_EDIT_COUNTRY = "edit-country"
 STATE_EDIT_PROVINCE = "edit-province"
 STATE_EDIT_CITY = "edit-city"
 
@@ -71,7 +69,6 @@ CREATE TABLE IF NOT EXISTS users (
     registration        INTEGER NOT NULL DEFAULT 0,
     gender              TEXT CHECK (gender IS NULL OR gender IN ('male', 'female', 'other')),
     age                 INTEGER CHECK (age IS NULL OR age BETWEEN 1 AND 120),
-    country             TEXT,
     province            TEXT,
     city                TEXT,
     state               TEXT NOT NULL DEFAULT 'idle',
@@ -171,6 +168,9 @@ async def _migrate(conn: aiosqlite.Connection) -> None:
 
     if "name_confirmed" in columns:
         await conn.execute("ALTER TABLE users DROP COLUMN name_confirmed")
+
+    if "country" in columns:
+        await conn.execute("ALTER TABLE users DROP COLUMN country")
 
     if "user_id" not in columns:
         await conn.execute("ALTER TABLE users ADD COLUMN user_id TEXT")
