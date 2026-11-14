@@ -34,6 +34,8 @@ SUBSCRIPTION_LABELS = {
     db.SUBSCRIPTION_PREMIUM: "ویژه",
 }
 
+MAX_LIST_ITEMS = 50
+
 SETTINGS_LISTS = {
     BTN_SETTINGS_FOLLOWERS: (BTN_SETTINGS_FOLLOWERS, db.followers),
     BTN_SETTINGS_FOLLOWING: (BTN_SETTINGS_FOLLOWING, db.following),
@@ -66,6 +68,23 @@ async def handle_share(message: Message) -> None:
         f"لینک ربات:\n{link}\n\n"
         f"برای فرستادن به دوستانت از این لینک استفاده کن:\n{share_link}"
     )
+
+
+def format_user_line(index: int, telegram_id: int, summary: dict[str, Any]) -> str:
+    """یک خط از فهرست کاربران: نام، سن، شهر و شناسهٔ ربات."""
+    name = summary.get("name") or f"کاربر {telegram_id}"
+    details = []
+    if summary.get("age"):
+        details.append(f"{summary['age']} ساله")
+    if summary.get("city"):
+        details.append(str(summary["city"]))
+
+    line = f"{index}. {name}"
+    if details:
+        line += " — " + " — ".join(details)
+    if summary.get("user_id"):
+        line += f"\n    🆔 /{summary['user_id']}"
+    return line
 
 
 def profile_text(profile: dict[str, Any], title: str = "⚙️ تنظیمات") -> str:
@@ -120,17 +139,21 @@ async def handle_settings_list(message: Message) -> None:
 
     title, loader = SETTINGS_LISTS[message.text]
     user_ids = await loader(message.from_user.id)
-    names = await db.get_names(user_ids)
-
     if not user_ids:
         await message.answer(f"{title}\n\nهنوز کسی اینجا نیست.")
         return
 
+    shown_ids = user_ids[:MAX_LIST_ITEMS]
+    summaries = await db.get_user_summaries(shown_ids)
     lines = [
-        f"{index}. {names.get(user_id) or f'کاربر {user_id}'}"
-        for index, user_id in enumerate(user_ids, 1)
+        format_user_line(index, user_id, summaries.get(user_id, {}))
+        for index, user_id in enumerate(shown_ids, 1)
     ]
-    await message.answer(f"{title} ({len(user_ids)})\n\n" + "\n".join(lines))
+
+    text = f"{title} ({len(user_ids)})\n\n" + "\n".join(lines)
+    if len(user_ids) > MAX_LIST_ITEMS:
+        text += f"\n\nو {len(user_ids) - MAX_LIST_ITEMS} نفر دیگر…"
+    await message.answer(text)
 
 
 @router.message(F.text == BTN_SETTINGS_EDIT)

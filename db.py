@@ -424,19 +424,30 @@ async def is_blocked_either(first_id: int, second_id: int) -> bool:
     return await is_blocked(first_id, second_id) or await is_blocked(second_id, first_id)
 
 
-async def get_names(telegram_ids: Sequence[int]) -> dict[int, str | None]:
-    """نام چند کاربر را با یک کوئری برمی‌گرداند."""
+async def get_user_summaries(
+    telegram_ids: Sequence[int],
+) -> dict[int, dict[str, Any]]:
+    """خلاصهٔ چند کاربر (نام، سن، شهر و شناسهٔ ربات) را با یک کوئری برمی‌گرداند."""
     ids = list(dict.fromkeys(int(telegram_id) for telegram_id in telegram_ids))
     if not ids:
         return {}
     placeholders = ",".join("?" * len(ids))
     async with _connect() as conn:
         cursor = await conn.execute(
-            f"SELECT telegram_id, name FROM users WHERE telegram_id IN ({placeholders})",
+            f"SELECT telegram_id, user_id, name, age, city FROM users "
+            f"WHERE telegram_id IN ({placeholders})",
             ids,
         )
         rows = await cursor.fetchall()
-    return {int(row["telegram_id"]): row["name"] for row in rows}
+    return {
+        int(row["telegram_id"]): {
+            "user_id": row["user_id"],
+            "name": row["name"],
+            "age": row["age"],
+            "city": row["city"],
+        }
+        for row in rows
+    }
 
 
 async def link_counts(telegram_id: int) -> dict[str, int]:
