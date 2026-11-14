@@ -63,7 +63,7 @@ handlers/
 | `province`, `city` | استان، شهر |
 | `state` | وضعیت: `idle` / `searching` / `chatting` / `ask-gender` / `ask-age` / `ask-name` |
 | `coins` | تعداد سکه |
-| `subscription_status` | وضعیت اشتراک: `free` / `premium` |
+| `subscription_status` | وضعیت اشتراک: `free` (پیش‌فرض همه) / `vip` / `ultimate` |
 | `profile_photo_id` | `file_id` عکس پروفایل |
 | `created_at`, `updated_at` | زمان ساخت و آخرین تغییر |
 

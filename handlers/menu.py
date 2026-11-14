@@ -31,7 +31,8 @@ router = Router(name="menu")
 
 SUBSCRIPTION_LABELS = {
     db.SUBSCRIPTION_FREE: "رایگان",
-    db.SUBSCRIPTION_PREMIUM: "ویژه",
+    db.SUBSCRIPTION_VIP: "VIP 👑",
+    db.SUBSCRIPTION_ULTIMATE: "Ultimate 💎",
 }
 
 MAX_LIST_ITEMS = 50

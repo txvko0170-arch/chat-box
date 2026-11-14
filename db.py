@@ -57,7 +57,10 @@ STATE_EDIT_CITY = "edit-city"
 STATE_DM_PREFIX = "dm:"
 
 SUBSCRIPTION_FREE = "free"
-SUBSCRIPTION_PREMIUM = "premium"
+SUBSCRIPTION_VIP = "vip"
+SUBSCRIPTION_ULTIMATE = "ultimate"
+
+SUBSCRIPTIONS = (SUBSCRIPTION_FREE, SUBSCRIPTION_VIP, SUBSCRIPTION_ULTIMATE)
 
 LINK_FOLLOW = "follow"
 LINK_LIKE = "like"
@@ -183,6 +186,12 @@ async def _migrate(conn: aiosqlite.Connection) -> None:
     if "country" in columns:
         await conn.execute("ALTER TABLE users DROP COLUMN country")
 
+    # اشتراک قدیمی «premium» جای خود را به «vip» داده است.
+    await conn.execute(
+        "UPDATE users SET subscription_status = ? WHERE subscription_status = 'premium'",
+        (SUBSCRIPTION_VIP,),
+    )
+
     if "user_id" not in columns:
         await conn.execute("ALTER TABLE users ADD COLUMN user_id TEXT")
 
@@ -286,6 +295,8 @@ async def add_coins(telegram_id: int, amount: int) -> dict[str, Any] | None:
 
 
 async def set_subscription_status(telegram_id: int, status: str) -> None:
+    if status not in SUBSCRIPTIONS:
+        raise ValueError(f"اشتراک نامعتبر: {status}")
     await update_user(telegram_id, subscription_status=status)
 
 
