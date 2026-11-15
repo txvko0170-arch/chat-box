@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
@@ -27,6 +29,13 @@ from keyboards import (
 logger = logging.getLogger(__name__)
 
 router = Router(name="chat_request")
+
+# هر درخواست دو دقیقه اعتبار دارد و به هر کاربر هم دو دقیقه یک بار.
+REQUEST_TTL_SECONDS = 120
+REQUEST_COOLDOWN_SECONDS = 120
+
+# زمان‌سنج انقضای هر درخواست؛ کلید: (فرستنده، گیرنده).
+_request_timers: dict[tuple[int, int], asyncio.Task[None]] = {}
 
 SENDER_BUSY_TEXT = "الان وسط چت هستی؛ اول چت را قطع کن."
 
@@ -59,6 +68,66 @@ ALREADY_CHATTING_TEXT = "الان وسط چت هستی؛ اول چت را قطع
 NOT_AVAILABLE_TEXT = "این کاربر الان وسط چت است."
 
 NO_ACTIVE_REQUEST_TEXT = "این درخواست دیگر معتبر نیست."
+
+COOLDOWN_TEXT = (
+    "همین چند لحظه پیش به این کاربر درخواست دادی. "
+    "برای هر کاربر فقط هر دو دقیقه یک بار می‌شود درخواست فرستاد (\u200f{seconds} ثانیه دیگر)."
+)
+
+EXPIRED_REQUEST_TEXT = "⌛ این درخواست منقضی شده؛ از طرف مقابل بخواه دوباره بفرستد."
+
+EXPIRED_MESSAGE_TEXT = "⌛ این درخواست بعد از دو دقیقه منقضی شد."
+
+EXPIRED_SENDER_TEXT = "⌛ درخواست چتت به {name} بعد از دو دقیقه منقضی شد."
+
+REQUEST_USED_TEXT = "این درخواست قبلاً پاسخ داده شده است."
+
+
+def _cancel_request_timer(sender_id: int, target_id: int) -> None:
+    task = _request_timers.pop((sender_id, target_id), None)
+    if task is not None and not task.done():
+        task.cancel()
+
+
+def _schedule_request_expiry(
+    bot: Any, sender_id: int, target_id: int, chat_id: int, message_id: int, sender_name: str
+) -> None:
+    """بعد از دو دقیقه دکمه‌های درخواست را برمی‌دارد."""
+    _cancel_request_timer(sender_id, target_id)
+    _request_timers[(sender_id, target_id)] = asyncio.create_task(
+        _expire_request(bot, sender_id, target_id, chat_id, message_id, sender_name)
+    )
+
+
+async def _expire_request(
+    bot: Any, sender_id: int, target_id: int, chat_id: int, message_id: int, sender_name: str
+) -> None:
+    try:
+        await asyncio.sleep(REQUEST_TTL_SECONDS)
+    except asyncio.CancelledError:
+        return
+
+    _request_timers.pop((sender_id, target_id), None)
+
+    row = await db.get_chat_request(sender_id, target_id)
+    if row is None or row["age"] < REQUEST_TTL_SECONDS:
+        return
+
+    await db.delete_chat_request(sender_id, target_id)
+
+    try:
+        await bot.edit_message_text(
+            EXPIRED_MESSAGE_TEXT, chat_id=chat_id, message_id=message_id
+        )
+    except (TelegramForbiddenError, TelegramBadRequest):
+        logger.debug("تغییر پیام درخواست منقضی‌شده ممکن نشد")
+
+    try:
+        await bot.send_message(
+            sender_id, EXPIRED_SENDER_TEXT.format(name=sender_name or "کاربر")
+        )
+    except (TelegramForbiddenError, TelegramBadRequest):
+        logger.debug("اطلاع انقضای درخواست به %s نرسید", sender_id)
 
 
 def _parse_target(callback: CallbackQuery, prefix: str) -> int | None:
@@ -113,11 +182,20 @@ async def handle_chat_request(callback: CallbackQuery) -> None:
         await callback.answer(BLOCKED_TEXT, show_alert=True)
         return
 
+    existing = await db.get_chat_request(callback.from_user.id, target_id)
+    if existing is not None and existing["age"] < REQUEST_COOLDOWN_SECONDS:
+        remaining = max(1, REQUEST_COOLDOWN_SECONDS - int(existing["age"]))
+        await callback.answer(
+            COOLDOWN_TEXT.format(seconds=remaining), show_alert=True
+        )
+        return
+
+    sender_name = sender["name"] or "یک کاربر"
     try:
-        await callback.bot.send_message(
+        sent = await callback.bot.send_message(
             target_id,
             INCOMING_REQUEST_TEXT.format(
-                name=sender["name"] or "یک کاربر",
+                name=sender_name,
                 user_id=sender["user_id"],
             ),
             reply_markup=chat_request_keyboard(callback.from_user.id),
@@ -126,6 +204,16 @@ async def handle_chat_request(callback: CallbackQuery) -> None:
         logger.info("ارسال درخواست چت از %s ناموفق بود", callback.from_user.id)
         await callback.answer(REQUEST_FAILED_TEXT, show_alert=True)
         return
+
+    await db.save_chat_request(callback.from_user.id, target_id)
+    _schedule_request_expiry(
+        callback.bot,
+        callback.from_user.id,
+        target_id,
+        target_id,
+        sent.message_id,
+        sender_name,
+    )
 
     await callback.answer(REQUEST_SENT_TEXT, show_alert=True)
 
@@ -150,6 +238,19 @@ async def handle_chat_request_accept(callback: CallbackQuery) -> None:
         await callback.answer(ALREADY_CHATTING_TEXT, show_alert=True)
         return
 
+    request_row = await db.get_chat_request(sender_id, callback.from_user.id)
+    if request_row is None:
+        await callback.answer(REQUEST_USED_TEXT, show_alert=True)
+        await _drop_buttons(callback)
+        return
+
+    if request_row["age"] > REQUEST_TTL_SECONDS:
+        _cancel_request_timer(sender_id, callback.from_user.id)
+        await db.delete_chat_request(sender_id, callback.from_user.id)
+        await callback.answer(EXPIRED_REQUEST_TEXT, show_alert=True)
+        await _drop_buttons(callback)
+        return
+
     sender = await db.get_profile(sender_id)
     if sender is None:
         await callback.answer(NO_ACTIVE_REQUEST_TEXT, show_alert=True)
@@ -170,6 +271,9 @@ async def handle_chat_request_accept(callback: CallbackQuery) -> None:
         await callback.answer(JOIN_FAILED_TEXT, show_alert=True)
         await _drop_buttons(callback)
         return
+
+    _cancel_request_timer(sender_id, callback.from_user.id)
+    await db.delete_chat_request(sender_id, callback.from_user.id)
 
     await callback.answer("وصل شدی 🎉")
     await _drop_buttons(callback)
@@ -199,6 +303,8 @@ async def handle_chat_request_reject(callback: CallbackQuery) -> None:
         return
 
     me = await db.get_user(callback.from_user.id)
+    _cancel_request_timer(sender_id, callback.from_user.id)
+    await db.delete_chat_request(sender_id, callback.from_user.id)
     await _drop_buttons(callback)
     await callback.answer("درخواست رد شد ❌")
 

@@ -108,6 +108,16 @@ CREATE TABLE IF NOT EXISTS user_links (
 
 CREATE INDEX IF NOT EXISTS idx_user_links_target ON user_links (kind, target_id);
 
+CREATE TABLE IF NOT EXISTS chat_requests (
+    sender_id  INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    target_id  INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (sender_id, target_id),
+    CHECK (sender_id <> target_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_requests_target ON chat_requests (target_id);
+
 CREATE TABLE IF NOT EXISTS user_blocks (
     blocker_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
     blocked_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
@@ -353,6 +363,39 @@ async def join_search(telegram_id: int, search_filter: str) -> int | None:
             (STATE_CHATTING, partner_id, FILTER_RANDOM, telegram_id),
         )
         return partner_id
+
+
+async def save_chat_request(sender_id: int, target_id: int) -> None:
+    """درخواست چت را ثبت (یا زمانش را تازه) می‌کند."""
+    async with _connect() as conn:
+        await conn.execute(
+            "INSERT INTO chat_requests (sender_id, target_id) VALUES (?, ?) "
+            "ON CONFLICT (sender_id, target_id) "
+            "DO UPDATE SET created_at = datetime('now')",
+            (sender_id, target_id),
+        )
+
+
+async def get_chat_request(sender_id: int, target_id: int) -> dict[str, Any] | None:
+    """درخواست ذخیره‌شده با سن آن به ثانیه."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT sender_id, target_id, created_at, "
+            "CAST(strftime('%s', 'now') - strftime('%s', created_at) AS INTEGER) AS age "
+            "FROM chat_requests WHERE sender_id = ? AND target_id = ?",
+            (sender_id, target_id),
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row is not None else None
+
+
+async def delete_chat_request(sender_id: int, target_id: int) -> None:
+    """درخواست چت را پاک می‌کند (قبول، رد یا منقضی شدن)."""
+    async with _connect() as conn:
+        await conn.execute(
+            "DELETE FROM chat_requests WHERE sender_id = ? AND target_id = ?",
+            (sender_id, target_id),
+        )
 
 
 async def start_chat(first_id: int, second_id: int) -> bool:
