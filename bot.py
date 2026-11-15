@@ -19,6 +19,7 @@ from aiohttp import web
 import db
 from config import Config, ConfigError, load_config
 from handlers import setup_routers
+from handlers.admin import BanMiddleware
 from handlers.chat import ChatMiddleware
 from handlers.onboarding import RegistrationMiddleware
 
@@ -45,6 +46,7 @@ def create_dispatcher(config: Config) -> Dispatcher:
     dp = Dispatcher()
     dp["config"] = config  # در دسترس هندلرها به‌عنوان آرگومان config
     dp.update.outer_middleware(log_update_type)
+    dp.message.outer_middleware(BanMiddleware())
     dp.message.outer_middleware(RegistrationMiddleware())
     dp.message.outer_middleware(ChatMiddleware())
     dp.include_router(setup_routers())

@@ -35,6 +35,34 @@ BTN_EDIT_CITY = "🏙 تغییر شهر"
 BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
 
 BTN_ADMIN_BACK = "🔙 خروج از پنل ادمین"
+BTN_ADMIN_BAN = "🚫 بن کردن کاربر"
+BTN_ADMIN_UNBAN = "✅ رفع بن کاربر"
+BTN_ADMIN_COINS = "🪙 مدیریت سکه"
+BTN_ADMIN_SUB = "💎 تغییر اشتراک"
+BTN_ADMIN_INFO = "👤 اطلاعات کاربر"
+BTN_ADMIN_STATS = "📊 آمار ربات"
+
+CB_ADMIN_BAN_PREFIX = "aban:"
+
+BAN_DURATIONS = {
+    "1h": "۱ ساعت",
+    "1d": "۱ روز",
+    "7d": "۷ روز",
+    "30d": "۳۰ روز",
+    "perm": "همیشگی",
+}
+
+
+def admin_ban_duration_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
+    """مدت بن برای یک کاربر."""
+    buttons = [
+        InlineKeyboardButton(
+            text=label, callback_data=f"{CB_ADMIN_BAN_PREFIX}{telegram_id}:{code}"
+        )
+        for code, label in BAN_DURATIONS.items()
+    ]
+    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 BTN_CHAT_PROFILE = "👤 مشاهده پروفایل"
 BTN_END_CHAT = "🔌 قطع چت"
@@ -60,7 +88,12 @@ def chat_keyboard() -> ReplyKeyboardMarkup:
 def admin_keyboard() -> ReplyKeyboardMarkup:
     """کیبورد بخش مخفی ادمین."""
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=BTN_ADMIN_BACK)]],
+        keyboard=[
+            [KeyboardButton(text=BTN_ADMIN_BAN), KeyboardButton(text=BTN_ADMIN_UNBAN)],
+            [KeyboardButton(text=BTN_ADMIN_COINS), KeyboardButton(text=BTN_ADMIN_SUB)],
+            [KeyboardButton(text=BTN_ADMIN_INFO), KeyboardButton(text=BTN_ADMIN_STATS)],
+            [KeyboardButton(text=BTN_ADMIN_BACK)],
+        ],
         resize_keyboard=True,
         input_field_placeholder="یک گزینه را انتخاب کنید…",
     )

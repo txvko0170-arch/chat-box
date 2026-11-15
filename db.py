@@ -64,6 +64,11 @@ STATE_FILTER_AGE_MIN = "filter-age-min"
 STATE_FILTER_AGE_MAX = "filter-age-max"
 # کاربر در بخش مخفی ادمین است.
 STATE_ADMIN = "admin"
+STATE_ADMIN_BAN = "admin-ban"
+STATE_ADMIN_UNBAN = "admin-unban"
+STATE_ADMIN_COINS = "admin-coins"
+STATE_ADMIN_SUB = "admin-sub"
+STATE_ADMIN_INFO = "admin-info"
 
 # فیلتر جست‌وجو که کاربر با آن در صف نشسته است.
 FILTER_RANDOM = "random"
@@ -112,6 +117,8 @@ CREATE TABLE IF NOT EXISTS users (
     filter_province     TEXT,
     filter_city         TEXT,
     filter_chat_status  TEXT NOT NULL DEFAULT 'any',
+    is_banned           INTEGER NOT NULL DEFAULT 0,
+    banned_until        TEXT,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -235,6 +242,8 @@ async def _migrate(conn: aiosqlite.Connection) -> None:
         ("filter_province", "TEXT"),
         ("filter_city", "TEXT"),
         ("filter_chat_status", "TEXT NOT NULL DEFAULT 'any'"),
+        ("is_banned", "INTEGER NOT NULL DEFAULT 0"),
+        ("banned_until", "TEXT"),
     ):
         if column not in columns:
             await conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
@@ -351,6 +360,7 @@ async def join_search(telegram_id: int, search_filter: str) -> int | None:
         query = (
             "SELECT telegram_id FROM users "
             "WHERE state = ? AND telegram_id <> ? AND partner_id IS NULL "
+            "AND is_banned = 0 "
             "AND (? = 0 OR gender = ?) "
             "AND (search_filter = ? "
             "     OR (search_filter = ? AND ? = 'female') "
@@ -425,6 +435,98 @@ async def delete_chat_request(sender_id: int, target_id: int) -> None:
             "DELETE FROM chat_requests WHERE sender_id = ? AND target_id = ?",
             (sender_id, target_id),
         )
+
+
+async def find_user(identifier: str) -> dict[str, Any] | None:
+    """کاربر را با شناسهٔ عددی تلگرام یا شناسهٔ هشت‌حرفی ربات پیدا می‌کند."""
+    text = identifier.strip().lstrip("@/")
+    if not text:
+        return None
+    if text.lstrip("-").isdigit():
+        return await get_user(int(text))
+    return await get_user_by_user_id(text)
+
+
+async def ban_status(telegram_id: int) -> dict[str, Any] | None:
+    """وضعیت بنِ فعال؛ بن منقضی‌شده همین‌جا پاک می‌شود."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT is_banned, banned_until, "
+            "CAST(strftime('%s', banned_until) - strftime('%s', 'now') AS INTEGER) AS seconds_left "
+            "FROM users WHERE telegram_id = ?",
+            (telegram_id,),
+        )
+        row = await cursor.fetchone()
+        if row is None or not row["is_banned"]:
+            return None
+
+        seconds_left = row["seconds_left"]
+        if row["banned_until"] is not None and seconds_left is not None and seconds_left <= 0:
+            await conn.execute(
+                "UPDATE users SET is_banned = 0, banned_until = NULL WHERE telegram_id = ?",
+                (telegram_id,),
+            )
+            return None
+
+        return dict(row)
+
+
+async def ban_user(telegram_id: int, banned_until: str | None) -> dict[str, Any] | None:
+    """کاربر را بن می‌کند، از چت/صف بیرون می‌آورد و هم‌صحبت قبلی‌اش را برمی‌گرداند."""
+    async with _connect() as conn:
+        user = await _fetch_user(conn, telegram_id)
+        if user is None:
+            return None
+
+        partner_id = int(user["partner_id"]) if user["partner_id"] else None
+        await conn.execute(
+            "UPDATE users SET is_banned = 1, banned_until = ?, state = ?, "
+            "partner_id = NULL, search_filter = ?, updated_at = datetime('now') "
+            "WHERE telegram_id = ?",
+            (banned_until, STATE_IDLE, FILTER_RANDOM, telegram_id),
+        )
+
+        if partner_id is not None:
+            await conn.execute(
+                "UPDATE users SET state = ?, partner_id = NULL, search_filter = ?, "
+                "updated_at = datetime('now') WHERE telegram_id = ? AND partner_id = ?",
+                (STATE_IDLE, FILTER_RANDOM, partner_id, telegram_id),
+            )
+
+        result = dict(user)
+        result["partner_id"] = partner_id
+        return result
+
+
+async def unban_user(telegram_id: int) -> bool:
+    """بن کاربر را برمی‌دارد؛ اگر کاربری بن نبود False."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "UPDATE users SET is_banned = 0, banned_until = NULL, "
+            "updated_at = datetime('now') WHERE telegram_id = ? AND is_banned = 1",
+            (telegram_id,),
+        )
+        return cursor.rowcount == 1
+
+
+async def admin_stats() -> dict[str, int]:
+    """آمار کلی ربات برای پنل ادمین."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT "
+            "COUNT(*) AS total, "
+            "COALESCE(SUM(registration), 0) AS registered, "
+            "COALESCE(SUM(CASE WHEN is_banned = 1 AND "
+            "  (banned_until IS NULL OR banned_until > datetime('now')) "
+            "  THEN 1 ELSE 0 END), 0) AS banned, "
+            "COALESCE(SUM(CASE WHEN state = 'chatting' THEN 1 ELSE 0 END), 0) AS chatting, "
+            "COALESCE(SUM(CASE WHEN state = 'searching' THEN 1 ELSE 0 END), 0) AS searching, "
+            "COALESCE(SUM(CASE WHEN subscription_status = 'vip' THEN 1 ELSE 0 END), 0) AS vip, "
+            "COALESCE(SUM(CASE WHEN subscription_status = 'ultimate' THEN 1 ELSE 0 END), 0) AS ultimate "
+            "FROM users"
+        )
+        row = await cursor.fetchone()
+        return {key: int(row[key]) for key in row.keys()} if row else {}
 
 
 async def start_chat(first_id: int, second_id: int) -> bool:
@@ -681,7 +783,7 @@ async def search_profiles(
     offset: int = 0,
 ) -> tuple[list[dict[str, Any]], int]:
     """کاربران ثبت‌نام‌کردهٔ مطابق فیلتر جست‌وجوی فیلتر شده + تعداد کلشان."""
-    conditions = ["registration = 1", "telegram_id <> ?"]
+    conditions = ["registration = 1", "telegram_id <> ?", "is_banned = 0"]
     params: list[Any] = [viewer_id]
 
     if age_min is not None:
