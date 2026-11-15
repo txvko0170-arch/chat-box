@@ -296,6 +296,10 @@ def filter_status_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+# متن پیش‌فرض کادر جست‌وجوی اینلاین؛ محتوایش مهم نیست، فقط باید خالی نباشد.
+INLINE_SEARCH_QUERY = "جست‌وجو"
+
+
 def filter_list_keyboard(offset: int, has_more: bool) -> InlineKeyboardMarkup:
     """دکمه‌های زیر لیست کاربران: صفحهٔ بعد و لیست کشویی."""
     rows = []
@@ -312,7 +316,9 @@ def filter_list_keyboard(offset: int, has_more: bool) -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(
                 text="📋 نمایش لیست کشویی",
-                switch_inline_query_current_chat="",
+                # کوئری باید خالی نباشد، وگرنه بعضی کلاینت‌ها اصلاً
+                # inline_query نمی‌فرستند و لیست باز نمی‌شود.
+                switch_inline_query_current_chat=INLINE_SEARCH_QUERY,
             )
         ]
     )

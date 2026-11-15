@@ -442,19 +442,46 @@ async def handle_filter_age_input(message: Message) -> None:
 
 @router.inline_query()
 async def handle_inline_search(inline: InlineQuery) -> None:
-    """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر."""
-    user = await db.get_user(inline.from_user.id)
-    filters = filters_of(user)
-    rows, _ = await db.search_profiles(
-        inline.from_user.id,
-        age_min=filters["age_min"],
-        age_max=filters["age_max"],
-        province=filters["province"],
-        city=filters["city"],
-        chat_status=filters["chat_status"],
-        limit=INLINE_LIMIT,
-        offset=0,
-    )
+    """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
+
+    متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
+    """
+    try:
+        user = await db.get_user(inline.from_user.id)
+        filters = filters_of(user)
+        rows, _ = await db.search_profiles(
+            inline.from_user.id,
+            age_min=filters["age_min"],
+            age_max=filters["age_max"],
+            province=filters["province"],
+            city=filters["city"],
+            chat_status=filters["chat_status"],
+            limit=INLINE_LIMIT,
+            offset=0,
+        )
+    except Exception:
+        logger.exception("پاسخ دادن به inline_query ناموفق بود")
+        await inline.answer([], cache_time=0, is_personal=True)
+        return
+
+    logger.info("inline_query از %s: %s نتیجه", inline.from_user.id, len(rows))
+
+    if not rows:
+        await inline.answer(
+            [
+                InlineQueryResultArticle(
+                    id="empty",
+                    title="کاربری با این فیلتر پیدا نشد",
+                    description="فیلتر را از منوی «جست و جوی فیلتر شده» عوض کن.",
+                    input_message_content=InputTextMessageContent(
+                        message_text=NO_USER_TEXT
+                    ),
+                )
+            ],
+            cache_time=0,
+            is_personal=True,
+        )
+        return
 
     results = []
     for row in rows:
