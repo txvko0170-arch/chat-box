@@ -115,10 +115,11 @@ class RegistrationMiddleware(BaseMiddleware):
         data: dict[str, Any],
     ) -> Any:
         user = event.from_user
-        # /start باید همیشه اجرا شود تا کاربر ساخته شود و خوش‌آمد ببیند.
+        # /start باید همیشه اجرا شود تا کاربر ساخته شود و خوش‌آمد ببیند؛
+        # /admin هم معاف است تا فقط هندلر ادمین تصمیم بگیرد (و بی‌صدا بماند).
         text = (event.text or "").strip()
         command = text.split(maxsplit=1)[0].split("@")[0].lower() if text else ""
-        if user is None or user.is_bot or command == "/start":
+        if user is None or user.is_bot or command in ("/start", "/admin"):
             return await handler(event, data)
 
         try:

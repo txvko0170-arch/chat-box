@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from aiogram import Router
 
+from handlers.admin import router as admin_router
 from handlers.chat import router as chat_router
 from handlers.chat_request import router as chat_request_router
 from handlers.connect import router as connect_router
@@ -16,6 +17,7 @@ from handlers.start import router as start_router
 def setup_routers() -> Router:
     root = Router(name="root")
     root.include_routers(
+        admin_router,
         start_router,
         profile_edit_router,
         lookup_router,

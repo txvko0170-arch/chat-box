@@ -25,6 +25,11 @@ class Config:
     proxy_url: str
     default_avatar_male: str = ""
     default_avatar_female: str = ""
+    admin_ids: tuple[int, ...] = ()
+
+    def is_admin(self, telegram_id: int | None) -> bool:
+        """آیا این شناسهٔ تلگرام در فهرست ادمین‌ها است؟"""
+        return telegram_id is not None and int(telegram_id) in self.admin_ids
 
     def default_avatar(self, gender: str) -> str:
         """شناسهٔ عکس پیش‌فرض برای جنسیت داده‌شده (اگر تنظیم شده باشد)."""
@@ -43,6 +48,17 @@ def _as_bool(value: str | None, default: bool = False) -> bool:
     if value is None or not value.strip():
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _as_id_list(value: str | None) -> tuple[int, ...]:
+    """فهرست شناسه‌های عددی جداشده با کاما یا فاصله را می‌خواند."""
+    if not value:
+        return ()
+    ids = []
+    for chunk in value.replace(",", " ").split():
+        if chunk.lstrip("-").isdigit():
+            ids.append(int(chunk))
+    return tuple(dict.fromkeys(ids))
 
 
 def load_config() -> Config:
@@ -75,6 +91,7 @@ def load_config() -> Config:
         )
 
     return Config(
+        admin_ids=_as_id_list(os.getenv("ADMIN_IDS")),
         bot_token=token,
         run_mode=run_mode,
         webhook_base_url=base_url,

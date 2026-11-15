@@ -62,6 +62,8 @@ STATE_EDIT_CITY = "edit-city"
 # گرفتن بازهٔ سنی جست‌وجوی فیلتر شده.
 STATE_FILTER_AGE_MIN = "filter-age-min"
 STATE_FILTER_AGE_MAX = "filter-age-max"
+# کاربر در بخش مخفی ادمین است.
+STATE_ADMIN = "admin"
 
 # فیلتر جست‌وجو که کاربر با آن در صف نشسته است.
 FILTER_RANDOM = "random"

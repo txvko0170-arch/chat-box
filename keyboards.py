@@ -34,6 +34,8 @@ BTN_EDIT_PROVINCE = "🗺 تغییر استان"
 BTN_EDIT_CITY = "🏙 تغییر شهر"
 BTN_EDIT_BACK = "🔙 بازگشت به تنظیمات"
 
+BTN_ADMIN_BACK = "🔙 خروج از پنل ادمین"
+
 BTN_CHAT_PROFILE = "👤 مشاهده پروفایل"
 BTN_END_CHAT = "🔌 قطع چت"
 
@@ -52,6 +54,15 @@ def chat_keyboard() -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         input_field_placeholder="پیامت را بنویس…",
+    )
+
+
+def admin_keyboard() -> ReplyKeyboardMarkup:
+    """کیبورد بخش مخفی ادمین."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=BTN_ADMIN_BACK)]],
+        resize_keyboard=True,
+        input_field_placeholder="یک گزینه را انتخاب کنید…",
     )
 
 
