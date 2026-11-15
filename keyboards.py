@@ -297,7 +297,7 @@ def filter_status_keyboard() -> InlineKeyboardMarkup:
 
 
 # متن پیش‌فرض کادر جست‌وجوی اینلاین؛ محتوایش مهم نیست، فقط باید خالی نباشد.
-INLINE_SEARCH_QUERY = "جست‌وجو"
+INLINE_SEARCH_QUERY = "testsh"
 
 
 def filter_list_keyboard(offset: int, has_more: bool) -> InlineKeyboardMarkup:
