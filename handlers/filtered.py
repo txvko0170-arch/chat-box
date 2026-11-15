@@ -89,6 +89,16 @@ CHAT_STATUS_LABELS = {
     db.FILTER_CHAT_FREE: "🟢 آنلاین‌های بدون چت",
 }
 
+# وضعیت کاربر در نتایج لیست کشویی.
+USER_STATE_LABELS = {
+    db.STATE_IDLE: "🟢 هم اکنون آنلاین",
+    db.STATE_SEARCHING: "🔎 در صف جست و جو",
+    db.STATE_CHATTING: "💬 وسط چت",
+    db.STATE_CHAT_DM: "💬 وسط چت",
+}
+
+GENDER_EMOJIS = {"male": "👦", "female": "👧"}
+
 
 def filters_of(user: dict[str, Any] | None) -> dict[str, Any]:
     """فیلتر ذخیره‌شدهٔ کاربر."""
@@ -356,6 +366,24 @@ async def handle_filter_next(callback: CallbackQuery) -> None:
             logger.debug("تغییر صفحهٔ لیست کاربران ممکن نشد")
 
 
+def inline_card(row: dict[str, Any]) -> tuple[str, str]:
+    """عنوان و توضیح یک نتیجه در لیست کشویی: نام، سن، جنسیت، استان، شهر و وضعیت."""
+    name = row["name"] or f"کاربر {row['telegram_id']}"
+    title = f"{GENDER_EMOJIS.get(str(row['gender']), '')} {name}".strip()
+
+    first_line = []
+    if row["age"]:
+        first_line.append(f"{row['age']} 🤩")
+    if row["province"]:
+        first_line.append(str(row["province"]))
+    if row["city"]:
+        first_line.append(str(row["city"]))
+
+    status = USER_STATE_LABELS.get(str(row["state"]), "🟢 هم اکنون آنلاین")
+    subtitle = " · ".join(first_line) or "بدون اطلاعات بیشتر"
+    return title, f"{subtitle}\n{status}\n🆔 /{row['user_id']}"
+
+
 class FilterAgeInput(Filter):
     """فقط وقتی درست است که کاربر وسط وارد کردن بازهٔ سنی باشد."""
 
@@ -430,21 +458,14 @@ async def handle_inline_search(inline: InlineQuery) -> None:
 
     results = []
     for row in rows:
-        name = row["name"] or f"کاربر {row['telegram_id']}"
-        details = []
-        if row["age"]:
-            details.append(f"{row['age']} ساله")
-        if row["city"]:
-            details.append(str(row["city"]))
-        subtitle = " — ".join(details) or "بدون اطلاعات بیشتر"
-
+        name, subtitle = inline_card(row)
         results.append(
             InlineQueryResultArticle(
                 id=str(row["telegram_id"]),
                 title=name,
-                description=f"{subtitle} | 🆔 /{row['user_id']}",
+                description=subtitle,
                 input_message_content=InputTextMessageContent(
-                    message_text=f"🆔 /{row['user_id']}\n{name} — {subtitle}"
+                    message_text=f"{name}\n{subtitle}"
                 ),
             )
         )
