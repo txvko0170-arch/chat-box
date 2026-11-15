@@ -37,6 +37,11 @@ USER_FIELDS = {
     "coins",
     "subscription_status",
     "profile_photo_id",
+    "filter_age_min",
+    "filter_age_max",
+    "filter_province",
+    "filter_city",
+    "filter_chat_status",
 }
 
 PUBLIC_ID_LENGTH = 8
@@ -54,6 +59,9 @@ STATE_EDIT_NAME = "edit-name"
 STATE_EDIT_AGE = "edit-age"
 STATE_EDIT_PROVINCE = "edit-province"
 STATE_EDIT_CITY = "edit-city"
+# گرفتن بازهٔ سنی جست‌وجوی فیلتر شده.
+STATE_FILTER_AGE_MIN = "filter-age-min"
+STATE_FILTER_AGE_MAX = "filter-age-max"
 
 # فیلتر جست‌وجو که کاربر با آن در صف نشسته است.
 FILTER_RANDOM = "random"
@@ -62,6 +70,10 @@ FILTER_BOY = "boy"
 FILTER_CUSTOM = "filtered"
 
 FILTER_GENDERS = {FILTER_GIRL: "female", FILTER_BOY: "male"}
+
+# وضعیت چت در فیلتر جست‌وجو: همه یا فقط آزادها (بدون چت).
+FILTER_CHAT_ANY = "any"
+FILTER_CHAT_FREE = "free"
 
 # state ارسال پیام دایرکت به شکل dm:<telegram_id> ذخیره می‌شود.
 STATE_DM_PREFIX = "dm:"
@@ -93,6 +105,11 @@ CREATE TABLE IF NOT EXISTS users (
     profile_photo_id    TEXT,
     partner_id          INTEGER,
     search_filter       TEXT NOT NULL DEFAULT 'random',
+    filter_age_min      INTEGER,
+    filter_age_max      INTEGER,
+    filter_province     TEXT,
+    filter_city         TEXT,
+    filter_chat_status  TEXT NOT NULL DEFAULT 'any',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -209,6 +226,16 @@ async def _migrate(conn: aiosqlite.Connection) -> None:
         await conn.execute(
             "ALTER TABLE users ADD COLUMN registration INTEGER NOT NULL DEFAULT 0"
         )
+
+    for column, definition in (
+        ("filter_age_min", "INTEGER"),
+        ("filter_age_max", "INTEGER"),
+        ("filter_province", "TEXT"),
+        ("filter_city", "TEXT"),
+        ("filter_chat_status", "TEXT NOT NULL DEFAULT 'any'"),
+    ):
+        if column not in columns:
+            await conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
 
     if "name_confirmed" in columns:
         await conn.execute("ALTER TABLE users DROP COLUMN name_confirmed")
@@ -639,6 +666,54 @@ async def is_blocked(blocker_id: int, blocked_id: int) -> bool:
 async def is_blocked_either(first_id: int, second_id: int) -> bool:
     """آیا یکی از دو طرف دیگری را بلاک کرده است؟"""
     return await is_blocked(first_id, second_id) or await is_blocked(second_id, first_id)
+
+
+async def search_profiles(
+    viewer_id: int,
+    age_min: int | None = None,
+    age_max: int | None = None,
+    province: str | None = None,
+    city: str | None = None,
+    chat_status: str = FILTER_CHAT_ANY,
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """کاربران ثبت‌نام‌کردهٔ مطابق فیلتر جست‌وجوی فیلتر شده + تعداد کلشان."""
+    conditions = ["registration = 1", "telegram_id <> ?"]
+    params: list[Any] = [viewer_id]
+
+    if age_min is not None:
+        conditions.append("age >= ?")
+        params.append(age_min)
+    if age_max is not None:
+        conditions.append("age <= ?")
+        params.append(age_max)
+    if province:
+        conditions.append("province = ?")
+        params.append(province)
+    if city:
+        conditions.append("city = ?")
+        params.append(city)
+    if chat_status == FILTER_CHAT_FREE:
+        conditions.append("state = ?")
+        params.append(STATE_IDLE)
+
+    where = " AND ".join(conditions)
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            f"SELECT COUNT(*) AS total FROM users WHERE {where}", params
+        )
+        row = await cursor.fetchone()
+        total = int(row["total"]) if row else 0
+
+        cursor = await conn.execute(
+            f"SELECT telegram_id, user_id, name, age, city, province, state, gender "
+            f"FROM users WHERE {where} "
+            f"ORDER BY updated_at DESC, telegram_id DESC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        )
+        rows = await cursor.fetchall()
+    return [dict(row) for row in rows], total
 
 
 async def get_user_summaries(

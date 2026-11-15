@@ -204,6 +204,109 @@ IRAN_CITIES: dict[str, list[str]] = {
 CB_PROVINCE_PREFIX = "province:"
 CB_CITY_PREFIX = "city:"
 
+CB_FILTER_AGE = "filter:age"
+CB_FILTER_PROVINCE = "filter:province"
+CB_FILTER_CITY = "filter:city"
+CB_FILTER_STATUS = "filter:status"
+CB_FILTER_LIST = "filter:list"
+CB_FILTER_PROVINCE_PREFIX = "fprov:"
+CB_FILTER_CITY_PREFIX = "fcity:"
+CB_FILTER_STATUS_PREFIX = "fstatus:"
+CB_FILTER_NEXT_PREFIX = "fnext:"
+
+
+def filter_menu_keyboard() -> InlineKeyboardMarkup:
+    """منوی جست‌وجوی فیلتر شده."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🎂 بازه سنی", callback_data=CB_FILTER_AGE),
+                InlineKeyboardButton(text="🗺 استان", callback_data=CB_FILTER_PROVINCE),
+            ],
+            [
+                InlineKeyboardButton(text="🏙 شهر", callback_data=CB_FILTER_CITY),
+                InlineKeyboardButton(text="💬 وضعیت چت", callback_data=CB_FILTER_STATUS),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="👥 دیدن لیست کاربران", callback_data=CB_FILTER_LIST
+                )
+            ],
+        ]
+    )
+
+
+def filter_provinces_keyboard() -> InlineKeyboardMarkup:
+    """انتخاب استان برای فیلتر (دو ستون)."""
+    buttons = [
+        InlineKeyboardButton(
+            text=name, callback_data=f"{CB_FILTER_PROVINCE_PREFIX}{index}"
+        )
+        for index, name in enumerate(IRAN_PROVINCES)
+    ]
+    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def filter_cities_keyboard(province: str) -> InlineKeyboardMarkup | None:
+    """انتخاب شهر برای فیلتر (دو ستون)."""
+    cities = IRAN_CITIES.get(province)
+    if not cities:
+        return None
+
+    province_index = IRAN_PROVINCES.index(province)
+    buttons = [
+        InlineKeyboardButton(
+            text=name, callback_data=f"{CB_FILTER_CITY_PREFIX}{province_index}:{index}"
+        )
+        for index, name in enumerate(cities)
+    ]
+    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def filter_status_keyboard() -> InlineKeyboardMarkup:
+    """وضعیت چت: همه یا فقط کاربران بدون چت."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🟢 آنلاین‌های بدون چت",
+                    callback_data=f"{CB_FILTER_STATUS_PREFIX}free",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🌐 همهٔ آنلاین‌ها",
+                    callback_data=f"{CB_FILTER_STATUS_PREFIX}any",
+                )
+            ],
+        ]
+    )
+
+
+def filter_list_keyboard(offset: int, has_more: bool) -> InlineKeyboardMarkup:
+    """دکمه‌های زیر لیست کاربران: صفحهٔ بعد و لیست کشویی."""
+    rows = []
+    if has_more:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="➡️ ۱۰ نفر بعدی",
+                    callback_data=f"{CB_FILTER_NEXT_PREFIX}{offset}",
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="📋 نمایش لیست کشویی",
+                switch_inline_query_current_chat="",
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
 CB_USER_ACTION_PREFIX = "user:"
 
 CB_CHAT_REQUEST_PREFIX = "chatreq:"

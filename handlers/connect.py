@@ -15,7 +15,6 @@ from keyboards import (
     CB_SEARCH_CANCEL,
     CB_SEARCH_RETRY,
     CB_TARGET_BOY,
-    CB_TARGET_FILTERED,
     CB_TARGET_GIRL,
     CB_TARGET_RANDOM,
     chat_keyboard,
@@ -38,7 +37,6 @@ TARGET_LABELS = {
     CB_TARGET_RANDOM: "جست و جوی تصادفی",
     CB_TARGET_GIRL: "جست و جوی دختر",
     CB_TARGET_BOY: "جست و جوی پسر",
-    CB_TARGET_FILTERED: "جست و جوی فیلتر شده",
 }
 
 # فیلتر هر دکمه → مقدار ذخیره‌شده در دیتابیس
@@ -73,11 +71,6 @@ SEARCH_CANCELLED_TEXT = "❌ جست و جو لغو شد. از منو یک گفت
 SEARCH_NOT_ACTIVE_TEXT = "الان در صف جست‌وجو نیستی."
 
 ALREADY_CHATTING_TEXT = "الان در حال چت هستی. اول آن گفتگو را تمام کن."
-
-FILTERED_TEXT = (
-    "🔍 جست و جوی فیلتر شده\n\n"
-    "این بخش به‌زودی فعال می‌شود."
-)
 
 # زمان‌سنج هر جست‌وجو؛ کلید آن شناسهٔ تلگرام کاربر است.
 _search_timers: dict[int, asyncio.Task[None]] = {}
@@ -191,23 +184,13 @@ async def start_search(
     )
 
 
-@router.callback_query(F.data.in_(TARGET_LABELS))
+@router.callback_query(F.data.in_(SEARCH_FILTERS))
 async def handle_target_choice(callback: CallbackQuery) -> None:
     if not callback.from_user:
         await callback.answer()
         return
 
     label = TARGET_LABELS[callback.data]
-
-    if callback.data == CB_TARGET_FILTERED:
-        await callback.answer()
-        if callback.message:
-            await callback.message.edit_text(
-                f"{CHOOSE_TARGET_TEXT}\n\n<b>{label}</b>\n\n"
-                "این بخش به‌زودی به صف انتظار وصل می‌شود.",
-                reply_markup=connect_target_keyboard(),
-            )
-        return
 
     user = await db.get_user(callback.from_user.id)
     if user and user["state"] == db.STATE_CHATTING:
