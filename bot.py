@@ -38,7 +38,11 @@ def create_dispatcher(config: Config) -> Dispatcher:
                 drop_pending_updates=config.drop_pending_updates,
                 allowed_updates=dp.resolve_used_update_types(),
             )
-            logger.info("Webhook set: %s", config.webhook_url)
+            logger.info(
+                "Webhook set: %s (allowed_updates=%s)",
+                config.webhook_url,
+                ",".join(dp.resolve_used_update_types()),
+            )
 
         async def on_shutdown(bot: Bot) -> None:
             await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
@@ -53,8 +57,12 @@ def create_dispatcher(config: Config) -> Dispatcher:
 async def run_polling(bot: Bot, dp: Dispatcher, config: Config) -> None:
     try:
         await bot.delete_webhook(drop_pending_updates=config.drop_pending_updates)
-        logger.info("Starting bot in polling mode")
-        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+        allowed_updates = dp.resolve_used_update_types()
+        logger.info(
+            "Starting bot in polling mode (allowed_updates=%s)",
+            ",".join(allowed_updates),
+        )
+        await dp.start_polling(bot, allowed_updates=allowed_updates)
     finally:
         await bot.session.close()
 

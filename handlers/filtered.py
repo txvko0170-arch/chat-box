@@ -446,6 +446,10 @@ async def handle_inline_search(inline: InlineQuery) -> None:
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
     """
+    logger.info(
+        "inline_query دریافت شد از %s (query=%r)", inline.from_user.id, inline.query
+    )
+
     try:
         user = await db.get_user(inline.from_user.id)
         filters = filters_of(user)
