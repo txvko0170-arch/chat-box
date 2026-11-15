@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from typing import Any, Awaitable, Callable
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError
+from aiogram.types import TelegramObject, Update
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
@@ -22,9 +25,26 @@ from handlers.onboarding import RegistrationMiddleware
 logger = logging.getLogger(__name__)
 
 
+async def log_update_type(
+    handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+    event: TelegramObject,
+    data: dict[str, Any],
+) -> Any:
+    """نوع هر آپدیت را لاگ می‌کند تا معلوم شود تلگرام چه چیزی فرستاده است."""
+    update = event if isinstance(event, Update) else data.get("event_update")
+    if update is not None:
+        logger.info("update type=%s id=%s", update.event_type, update.update_id)
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug("update payload=%s", update.model_dump_json(exclude_none=True))
+    else:
+        logger.info("update type=%s", type(event).__name__)
+    return await handler(event, data)
+
+
 def create_dispatcher(config: Config) -> Dispatcher:
     dp = Dispatcher()
     dp["config"] = config  # در دسترس هندلرها به‌عنوان آرگومان config
+    dp.update.outer_middleware(log_update_type)
     dp.message.outer_middleware(RegistrationMiddleware())
     dp.message.outer_middleware(ChatMiddleware())
     dp.include_router(setup_routers())
@@ -95,7 +115,7 @@ def create_bot(config: Config) -> Bot:
 
 def main() -> None:
     logging.basicConfig(
-        level=logging.INFO,
+        level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").strip().upper(), logging.INFO),
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     )
 
