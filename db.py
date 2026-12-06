@@ -811,7 +811,8 @@ async def search_profiles(
         total = int(row["total"]) if row else 0
 
         cursor = await conn.execute(
-            f"SELECT telegram_id, user_id, name, age, city, province, state, gender "
+            f"SELECT telegram_id, user_id, name, age, city, province, state, gender, "
+            f"profile_photo_id "
             f"FROM users WHERE {where} "
             f"ORDER BY updated_at DESC, telegram_id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],

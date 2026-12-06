@@ -17,11 +17,13 @@ from aiogram.types import (
     CallbackQuery,
     InlineQuery,
     InlineQueryResultArticle,
+    InlineQueryResultCachedPhoto,
     InputTextMessageContent,
     Message,
 )
 
 import db
+from config import Config
 from handlers.menu import format_user_line
 from handlers.onboarding import MAX_AGE, MIN_AGE, parse_age
 from handlers.profile_edit import MENU_BUTTONS
@@ -384,6 +386,41 @@ def inline_card(row: dict[str, Any]) -> tuple[str, str]:
     return title, f"{subtitle}\n{status}\n🆔 /{row['user_id']}"
 
 
+def inline_photo_id(row: dict[str, Any], config: Config) -> str:
+    """عکس پروفایل ثبت‌شدهٔ کاربر، وگرنه عکس پیش‌فرض جنسیت او."""
+    photo = row.get("profile_photo_id")
+    if photo:
+        return str(photo)
+    return config.default_avatar(str(row.get("gender") or ""))
+
+
+def inline_result(
+    row: dict[str, Any], config: Config, with_photo: bool = True
+) -> InlineQueryResultArticle | InlineQueryResultCachedPhoto:
+    """یک نتیجهٔ لیست کشویی با عکس پروفایل کاربر در سمت چپ."""
+    name, subtitle = inline_card(row)
+    # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
+    # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
+    content = InputTextMessageContent(message_text=f"/{row['user_id']}")
+    photo = inline_photo_id(row, config) if with_photo else ""
+
+    if photo:
+        return InlineQueryResultCachedPhoto(
+            id=str(row["telegram_id"]),
+            photo_file_id=photo,
+            title=name,
+            description=subtitle,
+            input_message_content=content,
+        )
+
+    return InlineQueryResultArticle(
+        id=str(row["telegram_id"]),
+        title=name,
+        description=subtitle,
+        input_message_content=content,
+    )
+
+
 class FilterAgeInput(Filter):
     """فقط وقتی درست است که کاربر وسط وارد کردن بازهٔ سنی باشد."""
 
@@ -441,7 +478,7 @@ async def handle_filter_age_input(message: Message) -> None:
 
 
 @router.inline_query()
-async def handle_inline_search(inline: InlineQuery) -> None:
+async def handle_inline_search(inline: InlineQuery, config: Config) -> None:
     """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
@@ -487,20 +524,13 @@ async def handle_inline_search(inline: InlineQuery) -> None:
         )
         return
 
-    results = []
-    for row in rows:
-        name, subtitle = inline_card(row)
-        results.append(
-            InlineQueryResultArticle(
-                id=str(row["telegram_id"]),
-                title=name,
-                description=subtitle,
-                # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
-                # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
-                input_message_content=InputTextMessageContent(
-                    message_text=f"/{row['user_id']}"
-                ),
-            )
-        )
+    results = [inline_result(row, config) for row in rows]
 
-    await inline.answer(results, cache_time=5, is_personal=True)
+    try:
+        await inline.answer(results, cache_time=5, is_personal=True)
+    except TelegramBadRequest:
+        # اگر یکی از عکس‌ها برای تلگرام قابل استفاده نباشد، لیست بدون عکس
+        # فرستاده می‌شود تا لیست کشویی کامل از کار نیفتد.
+        logger.exception("ارسال نتایج لیست کشویی با عکس ناموفق بود")
+        results = [inline_result(row, config, with_photo=False) for row in rows]
+        await inline.answer(results, cache_time=5, is_personal=True)
