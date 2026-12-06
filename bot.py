@@ -26,6 +26,53 @@ from handlers.onboarding import RegistrationMiddleware
 logger = logging.getLogger(__name__)
 
 
+def describe_media(update: Update) -> str:
+    """شناسهٔ فایل‌هایی را که تلگرام برای عکس/ویدیو/سایر رسانه‌ها داده برمی‌گرداند."""
+    message = update.message or update.edited_message
+    if message is None:
+        return ""
+
+    media = None
+    kind = None
+    if message.photo:
+        media = message.photo[-1]
+        kind = "photo"
+    elif message.video:
+        media = message.video
+        kind = "video"
+    elif message.animation:
+        media = message.animation
+        kind = "animation"
+    elif message.video_note:
+        media = message.video_note
+        kind = "video_note"
+    elif message.document:
+        media = message.document
+        kind = "document"
+    elif message.audio:
+        media = message.audio
+        kind = "audio"
+    elif message.voice:
+        media = message.voice
+        kind = "voice"
+    elif message.sticker:
+        media = message.sticker
+        kind = "sticker"
+
+    if media is None:
+        return ""
+
+    parts = [
+        f"media={kind}",
+        f"file_id={media.file_id}",
+        f"file_unique_id={media.file_unique_id}",
+    ]
+    file_size = getattr(media, "file_size", None)
+    if file_size is not None:
+        parts.append(f"file_size={file_size}")
+    return " " + " ".join(parts)
+
+
 async def log_update_type(
     handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
     event: TelegramObject,
@@ -34,7 +81,12 @@ async def log_update_type(
     """نوع هر آپدیت را لاگ می‌کند تا معلوم شود تلگرام چه چیزی فرستاده است."""
     update = event if isinstance(event, Update) else data.get("event_update")
     if update is not None:
-        logger.info("update type=%s id=%s", update.event_type, update.update_id)
+        logger.info(
+            "update type=%s id=%s%s",
+            update.event_type,
+            update.update_id,
+            describe_media(update),
+        )
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug("update payload=%s", update.model_dump_json(exclude_none=True))
     else:
