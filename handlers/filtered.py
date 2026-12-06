@@ -91,12 +91,12 @@ CHAT_STATUS_LABELS = {
     db.FILTER_CHAT_FREE: "🟢 آنلاین‌های بدون چت",
 }
 
-# وضعیت کاربر در نتایج لیست کشویی.
+# وضعیت آنلاین بودن کاربر در نتایج لیست کشویی.
 USER_STATE_LABELS = {
-    db.STATE_IDLE: "🟢 هم اکنون آنلاین",
-    db.STATE_SEARCHING: "🔎 در صف جست و جو",
-    db.STATE_CHATTING: "💬 وسط چت",
-    db.STATE_CHAT_DM: "💬 وسط چت",
+    db.STATE_IDLE: "🟢 آنلاین",
+    db.STATE_SEARCHING: "🟢 آنلاین",
+    db.STATE_CHATTING: "🟢 آنلاین",
+    db.STATE_CHAT_DM: "🟢 آنلاین",
 }
 
 GENDER_EMOJIS = {"male": "👦", "female": "👧"}
@@ -368,22 +368,45 @@ async def handle_filter_next(callback: CallbackQuery) -> None:
             logger.debug("تغییر صفحهٔ لیست کاربران ممکن نشد")
 
 
+def chat_label(row: dict[str, Any]) -> str:
+    """وضعیت چت کاربر: آزاد، مشغول چت یا در حال جست‌وجو."""
+    state = str(row.get("state") or "")
+    if state in (db.STATE_CHATTING, db.STATE_CHAT_DM):
+        return "💬 مشغول چت"
+    if state == db.STATE_SEARCHING:
+        return "🔎 در حال جست و جو"
+    return "💬 آمادهٔ چت"
+
+
 def inline_card(row: dict[str, Any]) -> tuple[str, str]:
-    """عنوان و توضیح یک نتیجه در لیست کشویی: نام، سن، جنسیت، استان، شهر و وضعیت."""
+    """عنوان و متن جزئیات یک نتیجه در لیست کشویی.
+
+    عنوان فقط نام است و جزئیات (سن، شهر، آنلاین بودن، وضعیت چت و شناسهٔ ربات)
+    زیر عکس به‌صورت caption نمایش داده می‌شود.
+    """
     name = row["name"] or f"کاربر {row['telegram_id']}"
-    title = f"{GENDER_EMOJIS.get(str(row['gender']), '')} {name}".strip()
+    gender_emoji = GENDER_EMOJIS.get(str(row["gender"]), "")
+    title = f"{gender_emoji} {name}".strip()
 
-    first_line = []
+    facts = []
     if row["age"]:
-        first_line.append(f"{row['age']} 🤩")
-    if row["province"]:
-        first_line.append(str(row["province"]))
-    if row["city"]:
-        first_line.append(str(row["city"]))
+        facts.append(f"🎂 {row['age']} سال")
+    location = "، ".join(
+        str(part) for part in (row["province"], row["city"]) if part
+    )
+    if location:
+        facts.append(f"📍 {location}")
 
-    status = USER_STATE_LABELS.get(str(row["state"]), "🟢 هم اکنون آنلاین")
-    subtitle = " · ".join(first_line) or "بدون اطلاعات بیشتر"
-    return title, f"{subtitle}\n{status}\n🆔 /{row['user_id']}"
+    state_line = " · ".join(
+        (
+            USER_STATE_LABELS.get(str(row["state"]), "🟢 آنلاین"),
+            chat_label(row),
+        )
+    )
+
+    lines = [" · ".join(facts) or "بدون اطلاعات بیشتر", state_line]
+    lines.append(f"🆔 /{row['user_id']}")
+    return title, "\n".join(lines)
 
 
 def inline_photo_id(row: dict[str, Any], config: Config) -> str:
@@ -398,25 +421,28 @@ def inline_result(
     row: dict[str, Any], config: Config, with_photo: bool = True
 ) -> InlineQueryResultArticle | InlineQueryResultCachedPhoto:
     """یک نتیجهٔ لیست کشویی با عکس پروفایل کاربر در سمت چپ."""
-    name, subtitle = inline_card(row)
+    name, details = inline_card(row)
     # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
     # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
     content = InputTextMessageContent(message_text=f"/{row['user_id']}")
     photo = inline_photo_id(row, config) if with_photo else ""
 
     if photo:
+        # بدون caption تلگرام فقط عکس را نشان می‌دهد؛ پس مشخصات در caption
+        # می‌رود تا زیر عکس در لیست کشویی دیده شوند.
         return InlineQueryResultCachedPhoto(
             id=str(row["telegram_id"]),
             photo_file_id=photo,
             title=name,
-            description=subtitle,
+            description=details,
+            caption=details,
             input_message_content=content,
         )
 
     return InlineQueryResultArticle(
         id=str(row["telegram_id"]),
         title=name,
-        description=subtitle,
+        description=details,
         input_message_content=content,
     )
 
