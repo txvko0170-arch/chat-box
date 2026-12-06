@@ -53,9 +53,15 @@ if errorlevel 1 (
 echo [INFO] Repository: !CD!
 
 set "CUR="
-for /f "delims=" %%B in (`git rev-parse --abbrev-ref HEAD 2^>nul`) do set "CUR=%%B"
+for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "CUR=%%B"
 if not defined CUR set "CUR=unknown"
 echo [INFO] Branch    : !CUR!
+if /i "!CUR!"=="HEAD" (
+    echo [ERROR] This clone is on a detached HEAD, not on "%BRANCH%".
+    echo         Switch to the branch first:  git checkout %BRANCH%
+    echo         Nothing was changed.
+    goto :fail
+)
 if /i not "!CUR!"=="%BRANCH%" (
     echo [ERROR] This clone is not on "%BRANCH%". Switch to it first:
     echo             git checkout %BRANCH%
