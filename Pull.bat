@@ -4,6 +4,7 @@ title chat-box - update (git pull)
 cd /d "%~dp0"
 
 set "REPO_SLUG=txvko0170-arch/chat-box"
+set "REPO_URL=https://github.com/txvko0170-arch/chat-box.git"
 set "BRANCH=main"
 
 echo ==================================================
@@ -40,7 +41,7 @@ echo [ERROR] Pull.bat is not inside a git clone, and no chat-box clone was found
 echo         It is running from: "%~dp0"
 echo.
 echo         Clone first, then keep Pull.bat inside that folder:
-echo             git clone https://github.com/%REPO_SLUG%.git
+echo             git clone %REPO_URL%
 goto :fail
 
 :in_repo
@@ -50,15 +51,31 @@ if errorlevel 1 (
     goto :fail
 )
 echo [INFO] Repository: !CD!
+
+set "CUR="
+for /f "delims=" %%B in (`git rev-parse --abbrev-ref HEAD 2^>nul`) do set "CUR=%%B"
+if not defined CUR set "CUR=unknown"
+echo [INFO] Branch    : !CUR!
+if /i not "!CUR!"=="%BRANCH%" (
+    echo [ERROR] This clone is not on "%BRANCH%". Switch to it first:
+    echo             git checkout %BRANCH%
+    echo         Nothing was changed.
+    goto :fail
+)
 echo.
 
 set "ORIGIN="
 for /f "usebackq delims=" %%R in (`git remote get-url origin 2^>nul`) do set "ORIGIN=%%R"
 
 if not defined ORIGIN (
-    echo [ERROR] This clone has no "origin" remote.
-    echo         Expected: %REPO_SLUG%
-    goto :fail
+    echo [INFO] No "origin" remote yet. Adding %REPO_URL%
+    git remote add origin "%REPO_URL%"
+    if errorlevel 1 (
+        echo [ERROR] Could not add origin. Check the .git folder permissions.
+        goto :fail
+    )
+    set "ORIGIN=%REPO_URL%"
+    echo.
 )
 
 echo !ORIGIN! | findstr /i /c:"%REPO_SLUG%" >nul
@@ -85,16 +102,19 @@ if "!DIRTY!"=="1" (
 echo [1/3] Fetching from GitHub ...
 git fetch origin %BRANCH%
 if errorlevel 1 (
-    echo [FAIL] Could not reach GitHub. Check network, credentials or VPN.
+    echo [FAIL] Could not fetch. Check network, credentials or VPN.
+    echo        If this is an authenticated repo, run: git fetch origin %BRANCH%
+    echo        in a terminal and paste the error to see the real cause.
     goto :fail
 )
 
 echo [2/3] Fast-forwarding to origin/%BRANCH% ...
 git merge --ff-only origin/%BRANCH%
 if errorlevel 1 (
-    echo [FAIL] Cannot fast-forward ^(local commits or conflicting changes^).
-    echo        Nothing was discarded. Inspect with:
-    echo            git log --oneline --graph --all
+    echo [FAIL] Cannot fast-forward ^(local commits, unrelated history or
+    echo        conflicting changes^). Nothing was discarded.
+    echo        Inspect with:  git log --oneline --graph --all
+    echo        If this folder has no real history, re-clone the repo instead.
     goto :fail
 )
 
