@@ -18,11 +18,39 @@ if errorlevel 1 (
     goto :fail
 )
 
-if not exist ".git" (
-    echo [ERROR] This folder is not a git clone.
-    echo         Keep Pull.bat inside the chat-box folder you cloned.
+git rev-parse --is-inside-work-tree >nul 2>nul
+if not errorlevel 1 goto :in_repo
+
+set "FOUND="
+call :try "%~dp0chat-box"
+call :try "%USERPROFILE%\Desktop\chat-box"
+call :try "%USERPROFILE%\OneDrive\Desktop\chat-box"
+call :try "%USERPROFILE%\Documents\GitHub\chat-box"
+call :try "%USERPROFILE%\source\repos\chat-box"
+
+if defined FOUND (
+    echo [INFO] Pull.bat is not inside a clone. Switching to:
+    echo        "!FOUND!"
+    echo.
+    cd /d "!FOUND!"
+    goto :in_repo
+)
+
+echo [ERROR] Pull.bat is not inside a git clone, and no chat-box clone was found.
+echo         It is running from: "%~dp0"
+echo.
+echo         Clone first, then keep Pull.bat inside that folder:
+echo             git clone https://github.com/%REPO_SLUG%.git
+goto :fail
+
+:in_repo
+git rev-parse --is-inside-work-tree >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] "!CD!" is not a git working tree.
     goto :fail
 )
+echo [INFO] Repository: !CD!
+echo.
 
 set "ORIGIN="
 for /f "usebackq delims=" %%R in (`git remote get-url origin 2^>nul`) do set "ORIGIN=%%R"
@@ -91,3 +119,8 @@ echo.
 echo [STOP] Update did not complete.
 pause
 exit /b 1
+
+:try
+if defined FOUND goto :eof
+if exist "%~1\.git" set "FOUND=%~1"
+goto :eof
