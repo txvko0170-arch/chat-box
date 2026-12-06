@@ -495,8 +495,10 @@ async def handle_inline_search(inline: InlineQuery) -> None:
                 id=str(row["telegram_id"]),
                 title=name,
                 description=subtitle,
+                # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
+                # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
                 input_message_content=InputTextMessageContent(
-                    message_text=f"{name}\n{subtitle}"
+                    message_text=f"/{row['user_id']}"
                 ),
             )
         )
