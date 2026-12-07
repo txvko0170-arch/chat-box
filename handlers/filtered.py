@@ -17,13 +17,11 @@ from aiogram.types import (
     CallbackQuery,
     InlineQuery,
     InlineQueryResultArticle,
-    InlineQueryResultCachedPhoto,
     InputTextMessageContent,
     Message,
 )
 
 import db
-from config import Config
 from handlers.menu import format_user_line
 from handlers.onboarding import MAX_AGE, MIN_AGE, parse_age
 from handlers.profile_edit import MENU_BUTTONS
@@ -381,12 +379,12 @@ def chat_label(row: dict[str, Any]) -> str:
 def inline_card(row: dict[str, Any]) -> tuple[str, str]:
     """عنوان و متن جزئیات یک نتیجه در لیست کشویی.
 
-    عنوان فقط نام است و جزئیات (سن، شهر، آنلاین بودن، وضعیت چت و شناسهٔ ربات)
-    زیر عکس به‌صورت caption نمایش داده می‌شود.
+    عنوان: ایموجی جنسیت، نام و شناسهٔ ربات.
+    جزئیات: سن، استان/شهر، آنلاین بودن و وضعیت چت.
     """
     name = row["name"] or f"کاربر {row['telegram_id']}"
     gender_emoji = GENDER_EMOJIS.get(str(row["gender"]), "")
-    title = f"{gender_emoji} {name}".strip()
+    title = f"{gender_emoji} {name} — 🆔 /{row['user_id']}".strip()
 
     facts = []
     if row["age"]:
@@ -405,45 +403,25 @@ def inline_card(row: dict[str, Any]) -> tuple[str, str]:
     )
 
     lines = [" · ".join(facts) or "بدون اطلاعات بیشتر", state_line]
-    lines.append(f"🆔 /{row['user_id']}")
     return title, "\n".join(lines)
 
 
-def inline_photo_id(row: dict[str, Any], config: Config) -> str:
-    """عکس پروفایل ثبت‌شدهٔ کاربر، وگرنه عکس پیش‌فرض جنسیت او."""
-    photo = row.get("profile_photo_id")
-    if photo:
-        return str(photo)
-    return config.default_avatar(str(row.get("gender") or ""))
+def inline_result(row: dict[str, Any]) -> InlineQueryResultArticle:
+    """یک نتیجهٔ لیست کشویی: نام، سن، شهر، آنلاین بودن، وضعیت چت و شناسه.
 
-
-def inline_result(
-    row: dict[str, Any], config: Config, with_photo: bool = True
-) -> InlineQueryResultArticle | InlineQueryResultCachedPhoto:
-    """یک نتیجهٔ لیست کشویی با عکس پروفایل کاربر در سمت چپ."""
+    نوع نتیجه «article» است چون تلگرام نتیجه‌های عکسی را همیشه به‌صورت گالری
+    عکس بزرگ نشان می‌دهد و title/description/caption آن‌ها را نمی‌نویسد.
+    """
     name, details = inline_card(row)
     # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
     # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
-    content = InputTextMessageContent(message_text=f"/{row['user_id']}")
-    photo = inline_photo_id(row, config) if with_photo else ""
-
-    if photo:
-        # بدون caption تلگرام فقط عکس را نشان می‌دهد؛ پس مشخصات در caption
-        # می‌رود تا زیر عکس در لیست کشویی دیده شوند.
-        return InlineQueryResultCachedPhoto(
-            id=str(row["telegram_id"]),
-            photo_file_id=photo,
-            title=name,
-            description=details,
-            caption=details,
-            input_message_content=content,
-        )
-
     return InlineQueryResultArticle(
         id=str(row["telegram_id"]),
         title=name,
         description=details,
-        input_message_content=content,
+        input_message_content=InputTextMessageContent(
+            message_text=f"/{row['user_id']}"
+        ),
     )
 
 
@@ -504,7 +482,7 @@ async def handle_filter_age_input(message: Message) -> None:
 
 
 @router.inline_query()
-async def handle_inline_search(inline: InlineQuery, config: Config) -> None:
+async def handle_inline_search(inline: InlineQuery) -> None:
     """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
@@ -550,13 +528,5 @@ async def handle_inline_search(inline: InlineQuery, config: Config) -> None:
         )
         return
 
-    results = [inline_result(row, config) for row in rows]
-
-    try:
-        await inline.answer(results, cache_time=5, is_personal=True)
-    except TelegramBadRequest:
-        # اگر یکی از عکس‌ها برای تلگرام قابل استفاده نباشد، لیست بدون عکس
-        # فرستاده می‌شود تا لیست کشویی کامل از کار نیفتد.
-        logger.exception("ارسال نتایج لیست کشویی با عکس ناموفق بود")
-        results = [inline_result(row, config, with_photo=False) for row in rows]
-        await inline.answer(results, cache_time=5, is_personal=True)
+    results = [inline_result(row) for row in rows]
+    await inline.answer(results, cache_time=0, is_personal=True)
