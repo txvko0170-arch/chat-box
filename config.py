@@ -11,6 +11,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
+# سرویس کوچکی که عکس پروفایل را برای نمایش در لیست کشویی عمومی می‌کند.
+# با THUMBNAIL_BASE_URL در .env قابل تغییر است؛ مقدار off آن را خاموش می‌کند.
+DEFAULT_THUMBNAIL_BASE_URL = "https://profile-thumbs-ofr5az-preview.freebuff.site"
+
 
 @dataclass(frozen=True)
 class Config:
@@ -25,6 +29,7 @@ class Config:
     proxy_url: str
     default_avatar_male: str = ""
     default_avatar_female: str = ""
+    thumbnail_base_url: str = DEFAULT_THUMBNAIL_BASE_URL
     admin_ids: tuple[int, ...] = ()
 
     def is_admin(self, telegram_id: int | None) -> bool:
@@ -59,6 +64,14 @@ def _as_id_list(value: str | None) -> tuple[int, ...]:
         if chunk.lstrip("-").isdigit():
             ids.append(int(chunk))
     return tuple(dict.fromkeys(ids))
+
+
+def _thumbnail_base_url() -> str:
+    """آدرس سرویس عکس پروفایل؛ با off خاموش می‌شود."""
+    raw = os.getenv("THUMBNAIL_BASE_URL", "").strip()
+    if raw.lower() in {"off", "0", "false", "none"}:
+        return ""
+    return (raw or DEFAULT_THUMBNAIL_BASE_URL).rstrip("/")
 
 
 def load_config() -> Config:
@@ -103,4 +116,5 @@ def load_config() -> Config:
         proxy_url=proxy_url,
         default_avatar_male=os.getenv("DEFAULT_AVATAR_MALE", "").strip(),
         default_avatar_female=os.getenv("DEFAULT_AVATAR_FEMALE", "").strip(),
+        thumbnail_base_url=_thumbnail_base_url(),
     )

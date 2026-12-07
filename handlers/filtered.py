@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Filter
 from aiogram.types import (
@@ -22,6 +22,8 @@ from aiogram.types import (
 )
 
 import db
+import thumbnails
+from config import Config
 from handlers.menu import format_user_line
 from handlers.onboarding import MAX_AGE, MIN_AGE, parse_age
 from handlers.profile_edit import MENU_BUTTONS
@@ -376,14 +378,15 @@ def chat_label(row: dict[str, Any]) -> str:
     return "💬 آمادهٔ چت"
 
 
-def inline_card(row: dict[str, Any]) -> tuple[str, str]:
+def inline_card(row: dict[str, Any], has_photo: bool = False) -> tuple[str, str]:
     """عنوان و متن جزئیات یک نتیجه در لیست کشویی.
 
-    عنوان: ایموجی جنسیت، نام و شناسهٔ ربات.
+    عنوان: ایموجی جنسیت، نام و شناسهٔ ربات. وقتی عکس پروفایل کنار نتیجه
+    نمایش داده می‌شود، ایموجی جنسیت لازم نیست.
     جزئیات: سن، استان/شهر، آنلاین بودن و وضعیت چت.
     """
     name = row["name"] or f"کاربر {row['telegram_id']}"
-    gender_emoji = GENDER_EMOJIS.get(str(row["gender"]), "")
+    gender_emoji = "" if has_photo else GENDER_EMOJIS.get(str(row["gender"]), "")
     title = f"{gender_emoji} {name} — 🆔 /{row['user_id']}".strip()
 
     facts = []
@@ -406,19 +409,23 @@ def inline_card(row: dict[str, Any]) -> tuple[str, str]:
     return title, "\n".join(lines)
 
 
-def inline_result(row: dict[str, Any]) -> InlineQueryResultArticle:
-    """یک نتیجهٔ لیست کشویی: نام، سن، شهر، آنلاین بودن، وضعیت چت و شناسه.
+def inline_result(
+    row: dict[str, Any], thumbnail_url: str | None = None
+) -> InlineQueryResultArticle:
+    """یک نتیجهٔ لیست کشویی: عکس پروفایل، نام، سن، شهر، وضعیت و شناسه.
 
     نوع نتیجه «article» است چون تلگرام نتیجه‌های عکسی را همیشه به‌صورت گالری
     عکس بزرگ نشان می‌دهد و title/description/caption آن‌ها را نمی‌نویسد.
+    عکس در article فقط با ``thumbnail_url`` (آدرس عمومی) نمایش داده می‌شود.
     """
-    name, details = inline_card(row)
+    name, details = inline_card(row, has_photo=bool(thumbnail_url))
     # با انتخاب هر نفر فقط شناسهٔ رباتش به‌صورت /Ab3dE9xY فرستاده
     # می‌شود؛ همان پیامی که هندلر پروفایل را بالا می‌آورد.
     return InlineQueryResultArticle(
         id=str(row["telegram_id"]),
         title=name,
         description=details,
+        thumbnail_url=thumbnail_url,
         input_message_content=InputTextMessageContent(
             message_text=f"/{row['user_id']}"
         ),
@@ -482,7 +489,9 @@ async def handle_filter_age_input(message: Message) -> None:
 
 
 @router.inline_query()
-async def handle_inline_search(inline: InlineQuery) -> None:
+async def handle_inline_search(
+    bot: Bot, inline: InlineQuery, config: Config
+) -> None:
     """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
@@ -528,5 +537,12 @@ async def handle_inline_search(inline: InlineQuery) -> None:
         )
         return
 
-    results = [inline_result(row) for row in rows]
+    # عکس پروفایل هر نفر کنار نتیجه نمایش داده می‌شود؛ اگر سرویس عکس در
+    # دسترس نباشد، لیست فقط بدون عکس می‌آید.
+    thumbs = await thumbnails.thumbnails_for(bot, config, rows)
+
+    results = [
+        inline_result(row, thumbs.get(str(row.get("profile_photo_id") or "")))
+        for row in rows
+    ]
     await inline.answer(results, cache_time=0, is_personal=True)

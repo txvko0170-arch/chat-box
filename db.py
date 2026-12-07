@@ -151,6 +151,13 @@ CREATE TABLE IF NOT EXISTS user_blocks (
     PRIMARY KEY (blocker_id, blocked_id),
     CHECK (blocker_id <> blocked_id)
 );
+
+-- آدرس عمومی عکس پروفایل برای نمایش در لیست کشویی؛ کلید همان file_id تلگرام است.
+CREATE TABLE IF NOT EXISTS photo_thumbnails (
+    file_id    TEXT PRIMARY KEY,
+    url        TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -639,6 +646,25 @@ async def set_subscription_status(telegram_id: int, status: str) -> None:
 
 async def set_profile_photo(telegram_id: int, file_id: str) -> None:
     await update_user(telegram_id, profile_photo_id=file_id)
+
+
+async def get_photo_thumbnail(file_id: str) -> str | None:
+    """آدرس عمومی کش‌شدهٔ عکس این file_id (اگر قبلاً آپلود شده باشد)."""
+    async with _connect() as conn:
+        cursor = await conn.execute(
+            "SELECT url FROM photo_thumbnails WHERE file_id = ?", (file_id,)
+        )
+        row = await cursor.fetchone()
+    return str(row["url"]) if row else None
+
+
+async def set_photo_thumbnail(file_id: str, url: str) -> None:
+    """ذخیرهٔ آدرس عمومی عکس تا دفعهٔ بعد دوباره آپلود نشود."""
+    async with _connect() as conn:
+        await conn.execute(
+            "INSERT OR REPLACE INTO photo_thumbnails (file_id, url) VALUES (?, ?)",
+            (file_id, url),
+        )
 
 
 async def _add_link(kind: str, source_id: int, target_id: int) -> None:
