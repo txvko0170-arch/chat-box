@@ -707,12 +707,18 @@ async def _serve_inline(bot: Bot, inline: InlineQuery, config: Config) -> None:
 
 @router.inline_query()
 async def handle_inline_search(
-    bot: Bot, inline: InlineQuery, config: Config
+    inline: InlineQuery, bot: Bot, config: Config
 ) -> None:
     """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
     هر خطا هم به یک پاسخ کوتاه تبدیل می‌شود تا لیست هیچ‌وقت بی‌جواب نماند.
+
+    ترتیب آرگومان‌ها مهم است: aiogram خود رویداد را به‌صورت آرگومان اول
+    (اعم از ``inline`` اینجا یا ``message``/``callback`` در بقیهٔ هندلرها)
+    پاس می‌دهد؛ اگر ``bot`` اول بیاید، فراخوانی با
+    «got multiple values for argument 'bot'» می‌شکند و تلگرام هیچ پاسخی
+    نمی‌گیرد و فقط اسپینر می‌چرخد.
     """
     logger.info(
         "inline_query دریافت شد از %s (query=%r)", inline.from_user.id, inline.query
