@@ -19,6 +19,7 @@ from aiogram import BaseMiddleware, F, Router
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 import db
+import thumbnails
 from config import Config
 from keyboards import (
     CB_GENDER_FEMALE,
@@ -184,6 +185,9 @@ async def handle_gender_choice(callback: CallbackQuery, config: Config) -> None:
         logger.warning("عکس پیش‌فرض جنسیت %s در .env تنظیم نشده است", gender)
 
     profile = await db.update_user(user.id, **fields)
+    if avatar:
+        # عکس پیش‌فرض را همان حالا برای نمایش در لیست کشویی آپلود می‌کنیم.
+        thumbnails.prepare(callback.bot, config, avatar)
     label = GENDER_LABELS[callback.data]
     logger.info("جنسیت کاربر %s ثبت شد: %s", user.id, gender)
 

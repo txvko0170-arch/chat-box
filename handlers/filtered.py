@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
@@ -513,8 +512,7 @@ async def _answer(
     except TelegramBadRequest:
         logger.warning("پاسخ لیست کشویی با عکس رد شد؛ بدون عکس تلاش می‌شود")
     except Exception:
-        logger.exception("پاسخ لیست کشویی ناموفق بود")
-        return False
+        logger.exception("پاسخ لیست کشویی ناموفق بود؛ بدون عکس تلاش می‌شود")
 
     if not rows:
         return False
@@ -526,68 +524,20 @@ async def _answer(
         return False
 
 
-# تسک‌های پس‌زمینهٔ اضافه‌کردن عکس؛ نگه‌داشتنشان جلوی حذف‌شدن‌شان را می‌گیرد.
-_photo_tasks: set[asyncio.Task[None]] = set()
-
-
-async def _attach_photos(
-    bot: Bot,
-    config: Config,
-    inline: InlineQuery,
-    rows: list[dict[str, Any]],
-    known: dict[str, str],
-) -> None:
-    """عکس‌های تازه‌آپلودشده را به همان لیست اضافه می‌کند."""
-    try:
-        thumbs = await thumbnails.thumbnails_for(bot, config, rows)
-    except Exception:
-        logger.warning("آماده‌کردن عکس‌های لیست کشویی ناموفق بود", exc_info=True)
-        return
-
-    if thumbs == known:
-        return
-    try:
-        await inline.answer(
-            _inline_results(rows, thumbs), cache_time=0, is_personal=True
-        )
-    except Exception:
-        logger.info("به‌روزرسانی لیست کشویی با عکس ممکن نشد", exc_info=True)
-
-
-@router.inline_query()
-async def handle_inline_search(
-    bot: Bot, inline: InlineQuery, config: Config
-) -> None:
-    """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
-
-    متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
-    لیست بی‌درنگ با عکس‌های کش‌شده فرستاده می‌شود تا هرگز معطل نماند؛ عکس‌های
-    جدید بعد از آپلود به همان لیست اضافه می‌شوند.
-    """
-    logger.info(
-        "inline_query دریافت شد از %s (query=%r)", inline.from_user.id, inline.query
+async def _serve_inline(bot: Bot, inline: InlineQuery, config: Config) -> None:
+    """لیست کشویی را با عکس‌های کش‌شده می‌فرستد؛ هیچ دانلودی معطلش نمی‌کند."""
+    user = await db.get_user(inline.from_user.id)
+    filters = filters_of(user)
+    rows, _ = await db.search_profiles(
+        inline.from_user.id,
+        age_min=filters["age_min"],
+        age_max=filters["age_max"],
+        province=filters["province"],
+        city=filters["city"],
+        chat_status=filters["chat_status"],
+        limit=INLINE_LIMIT,
+        offset=0,
     )
-
-    try:
-        user = await db.get_user(inline.from_user.id)
-        filters = filters_of(user)
-        rows, _ = await db.search_profiles(
-            inline.from_user.id,
-            age_min=filters["age_min"],
-            age_max=filters["age_max"],
-            province=filters["province"],
-            city=filters["city"],
-            chat_status=filters["chat_status"],
-            limit=INLINE_LIMIT,
-            offset=0,
-        )
-    except Exception:
-        logger.exception("پاسخ دادن به inline_query ناموفق بود")
-        try:
-            await inline.answer([], cache_time=0, is_personal=True)
-        except Exception:
-            logger.debug("پاسخ خالی inline هم نرفت", exc_info=True)
-        return
 
     logger.info("inline_query از %s: %s نتیجه", inline.from_user.id, len(rows))
 
@@ -607,18 +557,56 @@ async def handle_inline_search(
         )
         return
 
-    # عکس پروفایل هر نفر کنار نتیجه نمایش داده می‌شود؛ اگر سرویس عکس در
-    # دسترس نباشد، لیست فقط بدون عکس می‌آید.
+    # فقط عکس‌هایی که از قبل آپلود و کش شده‌اند کنار نتیجه می‌آیند؛ بقیه در
+    # پس‌زمینه و چندتایی آماده می‌شوند تا پاسخ inline هیچ‌وقت کند نشود.
     try:
         thumbs = await thumbnails.cached_for(config, rows)
     except Exception:
-        logger.debug("آماده‌کردن عکس‌های کش‌شده ناموفق بود", exc_info=True)
+        logger.debug("خواندن عکس‌های کش‌شده ناموفق بود", exc_info=True)
         thumbs = {}
 
     await _answer(inline, _inline_results(rows, thumbs), rows)
 
-    if not config.thumbnail_base_url:
-        return
-    task = asyncio.create_task(_attach_photos(bot, config, inline, rows, thumbs))
-    _photo_tasks.add(task)
-    task.add_done_callback(_photo_tasks.discard)
+    missing = [
+        str(row["profile_photo_id"])
+        for row in rows
+        if row.get("profile_photo_id")
+        and str(row["profile_photo_id"]) not in thumbs
+    ]
+    thumbnails.prefetch(bot, config, missing)
+
+
+@router.inline_query()
+async def handle_inline_search(
+    bot: Bot, inline: InlineQuery, config: Config
+) -> None:
+    """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
+
+    متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
+    هر خطا هم به یک پاسخ کوتاه تبدیل می‌شود تا لیست هیچ‌وقت بی‌جواب نماند.
+    """
+    logger.info(
+        "inline_query دریافت شد از %s (query=%r)", inline.from_user.id, inline.query
+    )
+
+    try:
+        await _serve_inline(bot, inline, config)
+    except Exception:
+        logger.exception("پاسخ دادن به inline_query ناموفق بود")
+        try:
+            await inline.answer(
+                [
+                    InlineQueryResultArticle(
+                        id="failed",
+                        title="لیست باز نشد؛ یک بار دیگر امتحان کن",
+                        description="اگر باز هم نیامد، فیلتر را از منوی ربات عوض کن.",
+                        input_message_content=InputTextMessageContent(
+                            message_text=NO_USER_TEXT
+                        ),
+                    )
+                ],
+                cache_time=0,
+                is_personal=True,
+            )
+        except Exception:
+            logger.debug("پاسخ اضطراری inline هم نرفت", exc_info=True)

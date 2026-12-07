@@ -31,7 +31,10 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_THUMB_BYTES = 200 * 1024
 UPLOAD_TIMEOUT = aiohttp.ClientTimeout(total=20)
 # فقط چند آپلود هم‌زمان تا دانلود ۵۰ عکس با هم شبکه را قفل نکند.
-MAX_CONCURRENT = 6
+MAX_CONCURRENT = 3
+# در هر لیست کشویی حداکثر چند عکس تازه در پس‌زمینه آماده می‌شود.
+MAX_PREFETCH = 2
+MAX_INFLIGHT = 3
 
 # file_id عکس‌هایی که همین حالا در حال آپلودند تا دوباره آپلود نشوند.
 _inflight: dict[str, asyncio.Task[str | None]] = {}
@@ -103,10 +106,12 @@ async def _upload(config: Config, data: bytes) -> str | None:
     return url
 
 
-async def _build(bot: Any, config: Config, file_id: str) -> str | None:
+async def _build(
+    bot: Any, config: Config, file_id: str, source_file_id: str | None = None
+) -> str | None:
     """عکس را از تلگرام می‌گیرد، آپلود می‌کند و آدرسش را کش می‌کند."""
     try:
-        buffer = await bot.download(file_id)
+        buffer = await bot.download(source_file_id or file_id)
         if buffer is None:
             return None
         data = buffer.read()
@@ -160,66 +165,98 @@ async def cached_for(config: Config, rows: list[dict[str, Any]]) -> dict[str, st
     return urls
 
 
+# تسک‌های در حال اجرا را نگه می‌داریم تا وسط کار توسط garbage collector حذف نشوند.
+_running: set[asyncio.Task] = set()
+
+
+def _start(
+    bot: Any, config: Config, file_id: str, source_file_id: str | None = None
+) -> asyncio.Task:
+    """آپلود یک عکس را در پس‌زمینه شروع می‌کند."""
+
+    async def run() -> str | None:
+        try:
+            async with _limit():
+                return await _build(bot, config, file_id, source_file_id)
+        except Exception:
+            logger.debug("آپلود عکس پروفایل در پس‌زمینه ناموفق بود", exc_info=True)
+            return None
+
+    task = asyncio.ensure_future(run())
+    _inflight[file_id] = task
+    _running.add(task)
+
+    def done(finished: asyncio.Task) -> None:
+        _running.discard(finished)
+        if _inflight.get(file_id) is finished:
+            _inflight.pop(file_id, None)
+
+    task.add_done_callback(done)
+    return task
+
+
 async def ensure_thumbnail(bot: Any, config: Config, file_id: str | None) -> str | None:
     """آدرس عمومی عکس این ``file_id`` (از کش یا با آپلود تازه)."""
     if not file_id or not config.thumbnail_base_url:
         return None
 
+    key = str(file_id)
     try:
-        cached = await db.get_photo_thumbnail(file_id)
+        cached = await db.get_photo_thumbnail(key)
     except Exception:
         logger.debug("خواندن کش عکس ناموفق بود", exc_info=True)
         cached = None
     if cached:
         return cached
 
-    task = _inflight.get(file_id)
-    if task is None:
-        async def run(key: str) -> str | None:
-            async with _limit():
-                return await _build(bot, config, key)
-
-        task = asyncio.ensure_future(run(file_id))
-        _inflight[file_id] = task
-        task.add_done_callback(lambda _task, key=file_id: _inflight.pop(key, None))
-    return await asyncio.shield(task)
+    task = _inflight.get(key) or _start(bot, config, key)
+    try:
+        return await asyncio.shield(task)
+    except Exception:
+        logger.debug("آماده‌سازی عکس پروفایل ناموفق بود", exc_info=True)
+        return None
 
 
-async def thumbnails_for(
+def prepare(
     bot: Any,
     config: Config,
-    rows: list[dict[str, Any]],
-    wait: float = 8.0,
-) -> dict[str, str]:
-    """نگاشت ``file_id`` به آدرس عمومی برای عکس‌های حاضر در نتایج.
+    file_id: str | None,
+    source_file_id: str | None = None,
+) -> None:
+    """آپلود عکس را همان لحظهٔ ثبت پروفایل شروع می‌کند (بدون انتظار).
 
-    بیشتر از ``wait`` ثانیه صبر نمی‌کنیم؛ آپلودهای ناتمام در پس‌زمینه
-    تمام می‌شوند و دفعهٔ بعد از کش می‌آیند.
+    ``source_file_id`` نسخهٔ کوچک‌تر همان عکس است تا دانلود سریع‌تر و
+    thumbnail سبک‌تر باشد؛ آدرس با ``file_id`` اصلی کش می‌شود.
+    """
+    if not file_id or not config.thumbnail_base_url:
+        return
+    key = str(file_id)
+    if key in _inflight:
+        return
+    if len(_inflight) >= MAX_INFLIGHT:
+        return
+    _start(bot, config, key, source_file_id)
+
+
+def prefetch(
+    bot: Any,
+    config: Config,
+    file_ids: list[str],
+    limit: int = MAX_PREFETCH,
+) -> None:
+    """چند عکس لیست کشویی را در پس‌زمینه آماده می‌کند.
+
+    تعدادش کم است تا دانلود عکس‌ها هرگز مسیر پاسخ دادن به تلگرام را کند نکند.
     """
     if not config.thumbnail_base_url:
-        return {}
+        return
 
-    file_ids: list[str] = []
-    for row in rows:
-        file_id = row.get("profile_photo_id")
-        if file_id and str(file_id) not in file_ids:
-            file_ids.append(str(file_id))
-    if not file_ids:
-        return {}
-
-    tasks = [
-        asyncio.ensure_future(ensure_thumbnail(bot, config, file_id))
-        for file_id in file_ids
-    ]
-    done, pending = await asyncio.wait(tasks, timeout=wait)
-    if pending:
-        logger.info("%s عکس در پس‌زمینه آپلود می‌شود", len(pending))
-
-    urls: dict[str, str] = {}
-    for file_id, task in zip(file_ids, tasks):
-        if task not in done or task.cancelled() or task.exception() is not None:
+    started = 0
+    for file_id in file_ids:
+        key = str(file_id or "")
+        if not key or key in _inflight:
             continue
-        url = task.result()
-        if url:
-            urls[file_id] = url
-    return urls
+        if started >= limit or len(_inflight) >= MAX_INFLIGHT:
+            break
+        _start(bot, config, key)
+        started += 1

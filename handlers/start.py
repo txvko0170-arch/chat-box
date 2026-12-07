@@ -7,6 +7,8 @@ from aiogram.filters import CommandStart
 from aiogram.types import Message
 
 import db
+import thumbnails
+from config import Config
 from handlers.onboarding import ask_next_step
 from keyboards import main_menu_keyboard
 
@@ -22,16 +24,19 @@ WELCOME_TEXT = (
 )
 
 
-async def save_profile_photo(message: Message, user_id: int) -> None:
+async def save_profile_photo(message: Message, user_id: int, config: Config) -> None:
     """شناسهٔ بزرگ‌ترین عکس پروفایل کاربر را ذخیره می‌کند (اگر وجود داشته باشد)."""
     photos = await message.bot.get_user_profile_photos(user_id, limit=1)
     if not photos.photos:
         return
-    await db.set_profile_photo(user_id, photos.photos[0][-1].file_id)
+    sizes = photos.photos[0]
+    await db.set_profile_photo(user_id, sizes[-1].file_id)
+    # همان لحظه نسخهٔ کوچک عکس را برای thumbnail لیست کشویی آماده می‌کنیم.
+    thumbnails.prepare(message.bot, config, sizes[-1].file_id, sizes[0].file_id)
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message) -> None:
+async def cmd_start(message: Message, config: Config) -> None:
     user = message.from_user
     name = user.first_name if user else "دوست"
 
@@ -39,7 +44,7 @@ async def cmd_start(message: Message) -> None:
     if user:
         try:
             profile = await db.get_or_create_user(user.id)
-            await save_profile_photo(message, user.id)
+            await save_profile_photo(message, user.id, config)
         except Exception:  # ذخیره‌سازی نباید مانع پاسخ به کاربر شود
             logger.exception("ذخیرهٔ اطلاعات کاربر %s در دیتابیس ناموفق بود", user.id)
 
