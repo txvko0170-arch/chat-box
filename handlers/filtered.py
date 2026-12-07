@@ -30,10 +30,14 @@ from handlers.profile_edit import MENU_BUTTONS
 from keyboards import (
     CB_FILTER_AGE,
     CB_FILTER_CITY,
+    CB_FILTER_CITY_CLEAR,
+    CB_FILTER_CITY_DONE,
     CB_FILTER_CITY_PREFIX,
     CB_FILTER_LIST,
     CB_FILTER_NEXT_PREFIX,
     CB_FILTER_PROVINCE,
+    CB_FILTER_PROVINCE_CLEAR,
+    CB_FILTER_PROVINCE_DONE,
     CB_FILTER_PROVINCE_PREFIX,
     CB_FILTER_STATUS,
     CB_FILTER_STATUS_PREFIX,
@@ -54,6 +58,9 @@ router = Router(name="filtered")
 PAGE_SIZE = 10
 INLINE_LIMIT = 50
 
+# استان‌ها و شهرهای انتخاب‌شده با ویرگول در یک ستون دیتابیس ذخیره می‌شوند.
+FILTER_LIST_SEPARATOR = ","
+
 FILTER_HEADER = "🔍 جست و جوی فیلتر شده"
 
 AGE_MIN_PROMPT = (
@@ -72,9 +79,19 @@ AGE_INVALID_TEXT = (
 
 AGE_ORDER_TEXT = "حداکثر سن باید بزرگ‌تر یا مساوی حداقل سن باشد. یک عدد درست بفرست."
 
-PROVINCE_PROMPT = "🗺 استانت را از دکمه‌های زیر انتخاب کن 👇"
+PROVINCE_PROMPT = (
+    "🗺 استان‌های مورد نظرت را از دکمه‌های زیر انتخاب کن 👇\n\n"
+    "هر دکمه‌ای را بزنی یک ✅ جلوش می‌آید و می‌توانی چند استان را با هم انتخاب کنی.\n"
+    "وقتی انتخاب‌هایت تمام شد، «✅ تایید» را بزن تا فیلتر ثبت شود.\n"
+    "با «🌐 همهٔ استان‌ها» فیلتر استان کامل برداشته می‌شود."
+)
 
-CITY_PROMPT = "🏙 شهر مورد نظرت را از دکمه‌های زیر انتخاب کن 👇"
+CITY_PROMPT = (
+    "🏙 شهرهای مورد نظرت را از دکمه‌های زیر انتخاب کن 👇\n\n"
+    "هر دکمه‌ای را بزنی یک ✅ جلوش می‌آید و می‌توانی چند شهر را با هم انتخاب کنی.\n"
+    "وقتی انتخاب‌هایت تمام شد، «✅ تایید» را بزن تا فیلتر ثبت شود.\n"
+    "با «🌐 همهٔ شهرها» فیلتر شهر برداشته می‌شود."
+)
 
 CITY_NEEDS_PROVINCE_TEXT = "اول استان را انتخاب کن، بعد شهر را."
 
@@ -102,14 +119,38 @@ USER_STATE_LABELS = {
 GENDER_EMOJIS = {"male": "👦", "female": "👧"}
 
 
+def filter_list(value: Any) -> list[str]:
+    """فیلتر ذخیره‌شده (جداشده با ویرگول) را به فهرست تبدیل می‌کند.
+
+    دیتابیس‌های قدیمی یک مقدار تک‌تایی در همین ستون‌ها دارند و همان هم درست
+    خوانده می‌شود.
+    """
+    if not value:
+        return []
+    return [item.strip() for item in str(value).split(FILTER_LIST_SEPARATOR) if item.strip()]
+
+
+def filter_value(items: list[str]) -> str | None:
+    """فهرست انتخاب‌ها را برای ذخیره در دیتابیس به متن تبدیل می‌کند."""
+    return FILTER_LIST_SEPARATOR.join(items) if items else None
+
+
+def city_provinces(provinces: list[str], cities: list[str]) -> list[str]:
+    """فقط شهرهایی که هنوز زیر یکی از استان‌های انتخاب‌شده هستند."""
+    allowed = {
+        city for province in provinces for city in IRAN_CITIES.get(province, [])
+    }
+    return [city for city in cities if city in allowed]
+
+
 def filters_of(user: dict[str, Any] | None) -> dict[str, Any]:
     """فیلتر ذخیره‌شدهٔ کاربر."""
     user = user or {}
     return {
         "age_min": user.get("filter_age_min"),
         "age_max": user.get("filter_age_max"),
-        "province": user.get("filter_province"),
-        "city": user.get("filter_city"),
+        "provinces": filter_list(user.get("filter_province")),
+        "cities": filter_list(user.get("filter_city")),
         "chat_status": user.get("filter_chat_status") or db.FILTER_CHAT_ANY,
     }
 
@@ -124,10 +165,10 @@ def filter_summary(filters: dict[str, Any]) -> str:
     elif age_max is not None:
         parts.append(f"🎂 زیر {age_max} سال")
 
-    if filters["province"]:
-        parts.append(f"🗺 {filters['province']}")
-    if filters["city"]:
-        parts.append(f"🏙 {filters['city']}")
+    if filters["provinces"]:
+        parts.append(f"🗺 {'، '.join(filters['provinces'])}")
+    if filters["cities"]:
+        parts.append(f"🏙 {'، '.join(filters['cities'])}")
 
     status = filters["chat_status"]
     if status in CHAT_STATUS_LABELS:
@@ -179,8 +220,8 @@ async def _load_page(
         viewer_id,
         age_min=filters["age_min"],
         age_max=filters["age_max"],
-        province=filters["province"],
-        city=filters["city"],
+        provinces=filters["provinces"] or None,
+        cities=filters["cities"] or None,
         chat_status=filters["chat_status"],
         limit=PAGE_SIZE,
         offset=offset,
@@ -211,15 +252,46 @@ async def handle_filter_age(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CB_FILTER_PROVINCE)
 async def handle_filter_province(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        await callback.answer()
+        return
+
     await callback.answer()
+    user = await db.get_user(callback.from_user.id)
     if callback.message:
-        await callback.message.edit_text(
-            PROVINCE_PROMPT, reply_markup=filter_provinces_keyboard()
-        )
+        try:
+            await callback.message.edit_text(
+                PROVINCE_PROMPT,
+                reply_markup=filter_provinces_keyboard(filters_of(user)["provinces"]),
+            )
+        except TelegramBadRequest:
+            logger.debug("نمایش دکمه‌های استان ممکن نشد")
+
+
+@router.callback_query(F.data == CB_FILTER_PROVINCE_CLEAR)
+async def handle_filter_province_clear(callback: CallbackQuery) -> None:
+    """برداشتن فیلتر استان تا همهٔ استان‌ها در نتایج بیان."""
+    if not callback.from_user:
+        await callback.answer()
+        return
+
+    # شهر بدون استان معنی ندارد، پس فیلتر شهر هم برداشته می‌شود.
+    await db.update_user(
+        callback.from_user.id, filter_province=None, filter_city=None
+    )
+    await callback.answer("🌐 همهٔ استان‌ها")
+    await _show_menu(callback)
+
+
+@router.callback_query(F.data == CB_FILTER_PROVINCE_DONE)
+async def handle_filter_province_done(callback: CallbackQuery) -> None:
+    await callback.answer("✅ فیلتر استان ثبت شد")
+    await _show_menu(callback)
 
 
 @router.callback_query(F.data.startswith(CB_FILTER_PROVINCE_PREFIX))
 async def handle_filter_province_choice(callback: CallbackQuery) -> None:
+    """هر دکمهٔ استان انتخابش را برمی‌گرداند (✅) یا برمی‌دارد."""
     if not callback.from_user or not callback.data:
         await callback.answer()
         return
@@ -230,12 +302,31 @@ async def handle_filter_province_choice(callback: CallbackQuery) -> None:
         return
 
     province = IRAN_PROVINCES[int(raw)]
-    # با عوض شدن استان، شهر قبلی بی‌معنی می‌شود.
+    user = await db.get_user(callback.from_user.id)
+    filters = filters_of(user)
+    provinces = list(filters["provinces"])
+    if province in provinces:
+        provinces.remove(province)
+        note = f"برداشته شد: {province}"
+    else:
+        provinces.append(province)
+        note = f"انتخاب شد: {province}"
+
+    # شهرهایی که دیگر زیر استان‌های انتخاب‌شده نیستند پاک می‌شوند.
+    cities = city_provinces(provinces, filters["cities"])
     await db.update_user(
-        callback.from_user.id, filter_province=province, filter_city=None
+        callback.from_user.id,
+        filter_province=filter_value(provinces),
+        filter_city=filter_value(cities),
     )
-    await callback.answer(f"استان: {province}")
-    await _show_menu(callback)
+    await callback.answer(note)
+    if callback.message:
+        try:
+            await callback.message.edit_reply_markup(
+                reply_markup=filter_provinces_keyboard(provinces)
+            )
+        except TelegramBadRequest:
+            logger.debug("به‌روزرسانی تیک استان‌ها ممکن نشد")
 
 
 @router.callback_query(F.data == CB_FILTER_CITY)
@@ -245,21 +336,43 @@ async def handle_filter_city(callback: CallbackQuery) -> None:
         return
 
     user = await db.get_user(callback.from_user.id)
-    province = (user or {}).get("filter_province")
-    if not province:
+    filters = filters_of(user)
+    if not filters["provinces"]:
         await callback.answer(CITY_NEEDS_PROVINCE_TEXT, show_alert=True)
         return
 
-    keyboard = filter_cities_keyboard(str(province))
+    keyboard = filter_cities_keyboard(filters["provinces"], filters["cities"])
     if keyboard is None:
         await callback.answer("برای این استان شهری ثبت نشده است.", show_alert=True)
         return
 
     await callback.answer()
     if callback.message:
-        await callback.message.edit_text(
-            f"{CITY_PROMPT}\n\n🗺 {province}", reply_markup=keyboard
-        )
+        try:
+            await callback.message.edit_text(
+                f"{CITY_PROMPT}\n\n🗺 {'، '.join(filters['provinces'])}",
+                reply_markup=keyboard,
+            )
+        except TelegramBadRequest:
+            logger.debug("نمایش دکمه‌های شهر ممکن نشد")
+
+
+@router.callback_query(F.data == CB_FILTER_CITY_CLEAR)
+async def handle_filter_city_clear(callback: CallbackQuery) -> None:
+    """برداشتن فیلتر شهر تا همهٔ شهرهای استان انتخاب‌شده بیان."""
+    if not callback.from_user:
+        await callback.answer()
+        return
+
+    await db.update_user(callback.from_user.id, filter_city=None)
+    await callback.answer("🌐 همهٔ شهرها")
+    await _show_menu(callback)
+
+
+@router.callback_query(F.data == CB_FILTER_CITY_DONE)
+async def handle_filter_city_done(callback: CallbackQuery) -> None:
+    await callback.answer("✅ فیلتر شهر ثبت شد")
+    await _show_menu(callback)
 
 
 @router.callback_query(F.data.startswith(CB_FILTER_CITY_PREFIX))
@@ -285,11 +398,27 @@ async def handle_filter_city_choice(callback: CallbackQuery) -> None:
         return
 
     city = cities[city_index]
+    user = await db.get_user(callback.from_user.id)
+    filters = filters_of(user)
+    selected = list(filters["cities"])
+    if city in selected:
+        selected.remove(city)
+        note = f"برداشته شد: {city}"
+    else:
+        selected.append(city)
+        note = f"انتخاب شد: {city}"
+
     await db.update_user(
-        callback.from_user.id, filter_province=province, filter_city=city
+        callback.from_user.id, filter_city=filter_value(selected)
     )
-    await callback.answer(f"شهر: {city}")
-    await _show_menu(callback)
+    await callback.answer(note)
+    if callback.message:
+        keyboard = filter_cities_keyboard(filters["provinces"], selected)
+        if keyboard is not None:
+            try:
+                await callback.message.edit_reply_markup(reply_markup=keyboard)
+            except TelegramBadRequest:
+                logger.debug("به‌روزرسانی تیک شهرها ممکن نشد")
 
 
 @router.callback_query(F.data == CB_FILTER_STATUS)
@@ -532,8 +661,8 @@ async def _serve_inline(bot: Bot, inline: InlineQuery, config: Config) -> None:
         inline.from_user.id,
         age_min=filters["age_min"],
         age_max=filters["age_max"],
-        province=filters["province"],
-        city=filters["city"],
+        provinces=filters["provinces"] or None,
+        cities=filters["cities"] or None,
         chat_status=filters["chat_status"],
         limit=INLINE_LIMIT,
         offset=0,

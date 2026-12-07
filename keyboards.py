@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -255,6 +257,11 @@ CB_FILTER_STATUS = "filter:status"
 CB_FILTER_LIST = "filter:list"
 CB_FILTER_PROVINCE_PREFIX = "fprov:"
 CB_FILTER_CITY_PREFIX = "fcity:"
+# تایید و برداشتن فیلتر استان و شهر (چندانتخابی).
+CB_FILTER_PROVINCE_DONE = "fprovdone"
+CB_FILTER_PROVINCE_CLEAR = "fprovclear"
+CB_FILTER_CITY_DONE = "fcitydone"
+CB_FILTER_CITY_CLEAR = "fcityclear"
 CB_FILTER_STATUS_PREFIX = "fstatus:"
 CB_FILTER_NEXT_PREFIX = "fnext:"
 
@@ -280,32 +287,71 @@ def filter_menu_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-def filter_provinces_keyboard() -> InlineKeyboardMarkup:
-    """انتخاب استان برای فیلتر (دو ستون)."""
+def filter_provinces_keyboard(selected: Sequence[str] = ()) -> InlineKeyboardMarkup:
+    """انتخاب چندانتخابی استان برای فیلتر (دو ستون).
+
+    هر استانی که در ``selected`` باشد یک ✅ جلوی اسمش می‌گیرد و بالای لیست
+    دو دکمهٔ «تایید» و «همهٔ استان‌ها» هست.
+    """
+    rows = [
+        [
+            InlineKeyboardButton(text="✅ تایید", callback_data=CB_FILTER_PROVINCE_DONE),
+            InlineKeyboardButton(
+                text="🌐 همهٔ استان‌ها", callback_data=CB_FILTER_PROVINCE_CLEAR
+            ),
+        ]
+    ]
     buttons = [
         InlineKeyboardButton(
-            text=name, callback_data=f"{CB_FILTER_PROVINCE_PREFIX}{index}"
+            text=("✅ " if name in selected else "") + name,
+            callback_data=f"{CB_FILTER_PROVINCE_PREFIX}{index}",
         )
         for index, name in enumerate(IRAN_PROVINCES)
     ]
-    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+    rows.extend(buttons[index : index + 2] for index in range(0, len(buttons), 2))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def filter_cities_keyboard(province: str) -> InlineKeyboardMarkup | None:
-    """انتخاب شهر برای فیلتر (دو ستون)."""
-    cities = IRAN_CITIES.get(province)
-    if not cities:
+def filter_cities_keyboard(
+    provinces: Sequence[str], selected: Sequence[str] = ()
+) -> InlineKeyboardMarkup | None:
+    """انتخاب چندانتخابی شهر برای فیلتر (دو ستون).
+
+    شهرهای همهٔ استان‌های انتخاب‌شده پشت سر هم می‌آیند و اگر بیش از یک استان
+    انتخاب شده باشد، نام استان هم کنار شهر نوشته می‌شود تا دو شهر هم‌نام از
+    دو استان با هم قاطی نشوند.
+    """
+    if not provinces:
         return None
 
-    province_index = IRAN_PROVINCES.index(province)
-    buttons = [
-        InlineKeyboardButton(
-            text=name, callback_data=f"{CB_FILTER_CITY_PREFIX}{province_index}:{index}"
-        )
-        for index, name in enumerate(cities)
+    rows = [
+        [
+            InlineKeyboardButton(text="✅ تایید", callback_data=CB_FILTER_CITY_DONE),
+            InlineKeyboardButton(
+                text="🌐 همهٔ شهرها", callback_data=CB_FILTER_CITY_CLEAR
+            ),
+        ]
     ]
-    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+    multiple = len(provinces) > 1
+    found = False
+    for province in provinces:
+        cities = IRAN_CITIES.get(province)
+        if not cities:
+            continue
+        found = True
+        province_index = IRAN_PROVINCES.index(province)
+        buttons = [
+            InlineKeyboardButton(
+                text=("✅ " if name in selected else "")
+                + (f"{name} · {province}" if multiple else name),
+                callback_data=f"{CB_FILTER_CITY_PREFIX}{province_index}:{index}",
+            )
+            for index, name in enumerate(cities)
+        ]
+        rows.extend(buttons[index : index + 2] for index in range(0, len(buttons), 2))
+
+    if not found:
+        return None
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

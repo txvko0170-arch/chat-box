@@ -802,8 +802,8 @@ async def search_profiles(
     viewer_id: int,
     age_min: int | None = None,
     age_max: int | None = None,
-    province: str | None = None,
-    city: str | None = None,
+    provinces: Sequence[str] | None = None,
+    cities: Sequence[str] | None = None,
     chat_status: str = FILTER_CHAT_ANY,
     limit: int = 10,
     offset: int = 0,
@@ -818,12 +818,12 @@ async def search_profiles(
     if age_max is not None:
         conditions.append("age <= ?")
         params.append(age_max)
-    if province:
-        conditions.append("province = ?")
-        params.append(province)
-    if city:
-        conditions.append("city = ?")
-        params.append(city)
+    if provinces:
+        conditions.append(f"province IN ({','.join('?' * len(provinces))})")
+        params.extend(provinces)
+    if cities:
+        conditions.append(f"city IN ({','.join('?' * len(cities))})")
+        params.extend(cities)
     if chat_status == FILTER_CHAT_FREE:
         conditions.append("state = ?")
         params.append(STATE_IDLE)
