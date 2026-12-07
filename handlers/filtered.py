@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -488,6 +489,71 @@ async def handle_filter_age_input(message: Message) -> None:
     )
 
 
+def _inline_results(
+    rows: list[dict[str, Any]], thumbs: dict[str, str]
+) -> list[InlineQueryResultArticle]:
+    return [
+        inline_result(row, thumbs.get(str(row.get("profile_photo_id") or "")))
+        for row in rows
+    ]
+
+
+async def _answer(
+    inline: InlineQuery,
+    results: list[InlineQueryResultArticle],
+    rows: list[dict[str, Any]] | None = None,
+) -> bool:
+    """پاسخ inline؛ اگر تلگرام پاسخ را رد کرد، دوباره بدون عکس فرستاده می‌شود.
+
+    بدون این بازگشت، یک آدرس عکس مشکل‌دار باعث می‌شد کل لیست کشویی بالا نیاید.
+    """
+    try:
+        await inline.answer(results, cache_time=0, is_personal=True)
+        return True
+    except TelegramBadRequest:
+        logger.warning("پاسخ لیست کشویی با عکس رد شد؛ بدون عکس تلاش می‌شود")
+    except Exception:
+        logger.exception("پاسخ لیست کشویی ناموفق بود")
+        return False
+
+    if not rows:
+        return False
+    try:
+        await inline.answer(_inline_results(rows, {}), cache_time=0, is_personal=True)
+        return True
+    except Exception:
+        logger.exception("پاسخ لیست کشویی بدون عکس هم ناموفق بود")
+        return False
+
+
+# تسک‌های پس‌زمینهٔ اضافه‌کردن عکس؛ نگه‌داشتنشان جلوی حذف‌شدن‌شان را می‌گیرد.
+_photo_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _attach_photos(
+    bot: Bot,
+    config: Config,
+    inline: InlineQuery,
+    rows: list[dict[str, Any]],
+    known: dict[str, str],
+) -> None:
+    """عکس‌های تازه‌آپلودشده را به همان لیست اضافه می‌کند."""
+    try:
+        thumbs = await thumbnails.thumbnails_for(bot, config, rows)
+    except Exception:
+        logger.warning("آماده‌کردن عکس‌های لیست کشویی ناموفق بود", exc_info=True)
+        return
+
+    if thumbs == known:
+        return
+    try:
+        await inline.answer(
+            _inline_results(rows, thumbs), cache_time=0, is_personal=True
+        )
+    except Exception:
+        logger.info("به‌روزرسانی لیست کشویی با عکس ممکن نشد", exc_info=True)
+
+
 @router.inline_query()
 async def handle_inline_search(
     bot: Bot, inline: InlineQuery, config: Config
@@ -495,6 +561,8 @@ async def handle_inline_search(
     """لیست کشویی: همهٔ کاربران مطابق فیلتر ذخیره‌شدهٔ خود کاربر.
 
     متن کوئری مهم نیست؛ هر چه تایپ شده باشد همان لیست فیلترشده برمی‌گردد.
+    لیست بی‌درنگ با عکس‌های کش‌شده فرستاده می‌شود تا هرگز معطل نماند؛ عکس‌های
+    جدید بعد از آپلود به همان لیست اضافه می‌شوند.
     """
     logger.info(
         "inline_query دریافت شد از %s (query=%r)", inline.from_user.id, inline.query
@@ -515,13 +583,17 @@ async def handle_inline_search(
         )
     except Exception:
         logger.exception("پاسخ دادن به inline_query ناموفق بود")
-        await inline.answer([], cache_time=0, is_personal=True)
+        try:
+            await inline.answer([], cache_time=0, is_personal=True)
+        except Exception:
+            logger.debug("پاسخ خالی inline هم نرفت", exc_info=True)
         return
 
     logger.info("inline_query از %s: %s نتیجه", inline.from_user.id, len(rows))
 
     if not rows:
-        await inline.answer(
+        await _answer(
+            inline,
             [
                 InlineQueryResultArticle(
                     id="empty",
@@ -532,17 +604,21 @@ async def handle_inline_search(
                     ),
                 )
             ],
-            cache_time=0,
-            is_personal=True,
         )
         return
 
     # عکس پروفایل هر نفر کنار نتیجه نمایش داده می‌شود؛ اگر سرویس عکس در
     # دسترس نباشد، لیست فقط بدون عکس می‌آید.
-    thumbs = await thumbnails.thumbnails_for(bot, config, rows)
+    try:
+        thumbs = await thumbnails.cached_for(config, rows)
+    except Exception:
+        logger.debug("آماده‌کردن عکس‌های کش‌شده ناموفق بود", exc_info=True)
+        thumbs = {}
 
-    results = [
-        inline_result(row, thumbs.get(str(row.get("profile_photo_id") or "")))
-        for row in rows
-    ]
-    await inline.answer(results, cache_time=0, is_personal=True)
+    await _answer(inline, _inline_results(rows, thumbs), rows)
+
+    if not config.thumbnail_base_url:
+        return
+    task = asyncio.create_task(_attach_photos(bot, config, inline, rows, thumbs))
+    _photo_tasks.add(task)
+    task.add_done_callback(_photo_tasks.discard)
